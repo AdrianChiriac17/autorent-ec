@@ -1,13 +1,17 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
 import { KeyDots } from '../components/KeyDots'
 import { useAuth } from '../features/auth/hooks/useAuth'
-import { useMockStore } from '../lib/useMockStore'
+import { CartProvider } from '../features/cart/CartProvider'
+import { useCart } from '../features/cart/hooks/useCart'
 import { SiteFooter } from './SiteFooter'
 
-export function AppLayout() {
+function AppShell() {
   const { state, logout } = useAuth()
-  const { cartItems } = useMockStore()
+  const { state: cartState } = useCart()
   const navigate = useNavigate()
+
+  const cartCount = state.status === 'authenticated' ? (cartState.cart?.items.length ?? 0) : 0
+  const maxItems = cartState.cart?.maxItems ?? 3
 
   async function handleLogout() {
     await logout()
@@ -34,8 +38,10 @@ export function AppLayout() {
                   {state.user.fullName}
                 </Link>
                 <Link className="cartlink" to="/cart">
-                  Cart <KeyDots filled={cartItems.length} total={3} />
-                  <span className="visually-hidden">{cartItems.length} of 3 cars</span>
+                  Cart <KeyDots filled={cartCount} total={maxItems} />
+                  <span className="visually-hidden">
+                    {cartCount} of {maxItems} cars
+                  </span>
                 </Link>
                 <button type="button" onClick={handleLogout} className="btn btn--quiet">
                   Log out
@@ -48,14 +54,14 @@ export function AppLayout() {
                   Create account
                 </Link>
                 <Link className="cartlink" to="/cart">
-                  Cart <KeyDots filled={cartItems.length} total={3} />
-                  <span className="visually-hidden">{cartItems.length} of 3 cars</span>
+                  Cart <KeyDots filled={0} total={3} />
+                  <span className="visually-hidden">0 of 3 cars</span>
                 </Link>
               </>
             ) : (
               <Link className="cartlink" to="/cart">
-                Cart <KeyDots filled={cartItems.length} total={3} />
-                <span className="visually-hidden">{cartItems.length} of 3 cars</span>
+                Cart <KeyDots filled={0} total={3} />
+                <span className="visually-hidden">0 of 3 cars</span>
               </Link>
             )}
           </div>
@@ -66,5 +72,13 @@ export function AppLayout() {
       </main>
       <SiteFooter />
     </div>
+  )
+}
+
+export function AppLayout() {
+  return (
+    <CartProvider>
+      <AppShell />
+    </CartProvider>
   )
 }
