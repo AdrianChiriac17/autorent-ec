@@ -8,6 +8,9 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddScoped<AuthService>();
+        services.AddScoped<CartService>();
+        services.AddScoped<CheckoutService>();
+        services.AddScoped<OrderService>();
         services.AddScoped<UserAccessService>();
         services.AddScoped<UserAdminService>();
         return services;

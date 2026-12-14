@@ -18,6 +18,17 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `GET` | `/auth/me` | Active user | `200` `UserProfile` | The current user's profile. |
 | `GET` | `/admin/users?page=1&pageSize=20&search=` | Admin | `200` `PagedResult<AdminUser>` | List users, optionally filtered by name or email. `pageSize` is at most 100. |
 | `PATCH` | `/admin/users/{id}` | Admin | `200` `AdminUser` | Body `{ "isAdmin"?: bool, "isAccountActive"?: bool }`. An admin cannot demote or suspend themselves. |
+| `GET` | `/cart` | Active user | `200` `Cart` | Persistent cart with server-recalculated totals, availability flags, and active `availableExtraOptions`. |
+| `POST` | `/cart/items` | Active user | `201` `Cart` | Add one concrete `carId` + `[startDate, endDate)` + optional `extraOptionIds`. Max 3 items per cart. |
+| `PUT` | `/cart/items/{id}` | Owner | `200` `Cart` | Update rental dates and/or selected `extraOptionIds` on a cart item. |
+| `DELETE` | `/cart/items/{id}` | Owner | `204` | Remove a cart item. |
+| `GET` | `/pickup-locations` | Public | `200` `PickupLocation[]` | Active pick-up/delivery options and their fees (ordered by fee). |
+| `POST` | `/checkout/preview` | Active user | `200` `CheckoutPreview` | Server-side recalculation of cart + selected `pickupLocationId`. |
+| `POST` | `/checkout/orders` | Active user | `201` `OrderDetail` | Re-validates cart & creates a `New`/`Unpaid` order with immutable price/feature/extra/address snapshots, then clears the cart. |
+| `GET` | `/orders?page=1&pageSize=20&status=` | Active user | `200` `PagedResult<OrderSummary>` | The current user's order history, newest first (`pageSize` ≤ 50). |
+| `GET` | `/orders/{id}` | Owner or Admin | `200` `OrderDetail` | Full order details with immutable price snapshots. |
+| `GET` | `/orders/by-number/{orderNumber}` | Owner or Admin | `200` `OrderDetail` | Same as above, addressed by `OrderNumber` (e.g. `AR-2026-123456`). |
+| `POST` | `/orders/{id}/cancel` | Owner or Admin | `200` `OrderDetail` | Cancels a `New` or `Paid` order and releases any pending/confirmed reservation. |
 
 "Active user" means a valid token whose account is not suspended (`IsAccountActive = true`).
 
@@ -59,12 +70,14 @@ Validation failures add `errors`, keyed by camelCase field name:
 |---|---|---|
 | 400 | `validation.failed` | Request body fails validation. |
 | 400 | `pagination.invalid` / `admin.empty_update` | Invalid paging values, or an empty PATCH body. |
+| 400 | `dates.invalid_range` / `dates.in_past` / `cart.invalid_extra_option` / `orders.invalid_status` | Invalid rental dates, inactive extra option, or unknown status filter. |
 | 401 | `auth.unauthenticated` | Missing, malformed, expired or wrongly signed token. |
 | 401 | `auth.invalid_credentials` | Wrong email or password (the same message for both). |
 | 403 | `auth.account_suspended` | Correct credentials, but the account is suspended. |
-| 403 | `auth.forbidden` | Authenticated, but not allowed (suspended, or not an admin). |
-| 404 | `user.not_found` | The user does not exist. |
+| 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` | Authenticated, but not allowed (suspended, not an admin, or not the resource owner). |
+| 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` | Target resource does not exist. |
 | 409 | `auth.email_taken` | The email is already registered (case-insensitive). |
-| 422 | `admin.self_lockout` | An admin tried to remove their own admin rights or suspend themselves. |
+| 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
+| 422 | `admin.self_lockout` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, empty cart at checkout, or non-cancellable order status). |
 | 429 | `auth.rate_limited` | Too many login/register attempts from one IP (default 10 per minute). |
 | 500 | `server.error` | Unexpected error. No internal details are returned. |

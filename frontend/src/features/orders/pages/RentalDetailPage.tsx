@@ -1,34 +1,110 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router'
 import { Alert } from '../../../components/Alert'
 import { CarSilhouette } from '../../../components/CarSilhouette'
 import { KeyTag } from '../../../components/KeyTag'
+import { Spinner } from '../../../components/Spinner'
 import { StatusChip } from '../../../components/StatusChip'
-import { formatDays, formatLei, plateToParam } from '../../../data/mockData'
-import { useMockStore } from '../../../lib/useMockStore'
+import { ApiError } from '../../../lib/http'
+import { useAuth } from '../../auth/hooks/useAuth'
+import { formatDays, formatLei, formatShortDate, formatShortDateTime, plateToParam } from '../../cart/utils/format'
+import { ordersApi } from '../api/ordersApi'
+import type { OrderDetail } from '../types'
+import { getOrderStatusDisplay } from '../utils/orderDisplay'
 
 export function RentalDetailPage() {
   const { orderNumber } = useParams()
-  const { customerOrders } = useMockStore()
-  const order =
-    customerOrders.find((o) => o.orderNumber === orderNumber) ??
-    customerOrders.find((o) => o.orderNumber === 'AR-2026-000052') ??
-    customerOrders[0]!
+  const location = useLocation()
+  const { state: auth } = useAuth()
 
-  const [rating, setRating] = useState<string>('')
-  const [comment, setComment] = useState('')
-  const [reviewSaved, setReviewSaved] = useState(false)
+  const [fetchedOrder, setFetchedOrder] = useState<OrderDetail | null>(null)
+  const [loadedForNumber, setLoadedForNumber] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState(false)
 
-  const primaryItem = order.items[0]!
-  const isReturned = order.statusLabel === 'Returned'
-  const isHandedOver = isReturned || order.statusLabel === 'On the road'
-  const isPaid = order.isPaid || isHandedOver
+  useEffect(() => {
+    if (auth.status !== 'authenticated' || !orderNumber) {
+      return
+    }
+    const controller = new AbortController()
+    ordersApi
+      .getByNumber(orderNumber, controller.signal)
+      .then((data) => {
+        setFetchedOrder(data)
+        setError(null)
+        setLoadedForNumber(orderNumber)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setError(err instanceof ApiError ? err.message : 'Could not load order details.')
+        setLoadedForNumber(orderNumber)
+      })
 
-  function handleReviewSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!rating) return
-    setReviewSaved(true)
+    return () => controller.abort()
+  }, [auth.status, orderNumber])
+
+  const order = fetchedOrder?.orderNumber === orderNumber ? fetchedOrder : null
+  const isLoading = auth.status === 'authenticated' && Boolean(orderNumber) && loadedForNumber !== orderNumber
+
+  async function handleCancel() {
+    if (!order) return
+    setCancelling(true)
+    setError(null)
+    try {
+      const updated = await ordersApi.cancel(order.id)
+      setFetchedOrder(updated)
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : 'Could not cancel this order.')
+    } finally {
+      setCancelling(false)
+    }
   }
+
+  if (auth.status === 'loading' || isLoading) {
+    return (
+      <div className="page">
+        <div className="wrap">
+          <Spinner label="Loading order details…" />
+        </div>
+      </div>
+    )
+  }
+
+  if (auth.status === 'anonymous') {
+    return (
+      <div className="page">
+        <div className="wrap" style={{ maxWidth: 640 }}>
+          <div className="slip slip--pad">
+            <h1>Log in to view this order</h1>
+            <Link className="btn btn--primary" to="/login" state={{ from: location.pathname }} style={{ marginTop: 12 }}>
+              Log in
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !order) {
+    return (
+      <div className="page">
+        <div className="wrap" style={{ maxWidth: 640 }}>
+          <Alert>{error ?? 'Order not found.'}</Alert>
+          <p style={{ marginTop: 16 }}>
+            <Link className="btn" to="/rentals">
+              Back to my rentals
+            </Link>
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const display = getOrderStatusDisplay(order.status)
+  const isReturned = order.status === 'Delivered'
+  const isHandedOver = isReturned || order.status === 'Shipped'
+  const isPaid = order.paymentStatus === 'Paid' || isHandedOver
+  const primaryItem = order.items[0]
 
   return (
     <div className="page">
@@ -36,28 +112,35 @@ export function RentalDetailPage() {
         <p className="crumbs">
           <Link to="/rentals">My rentals</Link> / {order.orderNumber}
         </p>
-        <div className="row">
-          <h1>Order {order.orderNumber}</h1>
-          <StatusChip tone={order.chipTone}>{order.statusLabel}</StatusChip>
+        <div className="row row--between">
+          <div className="row">
+            <h1>Order {order.orderNumber}</h1>
+            <StatusChip tone={display.tone}>{display.label}</StatusChip>
+          </div>
+          {order.canCancel && (
+            <button type="button" className="btn btn--quiet" disabled={cancelling} onClick={() => void handleCancel()}>
+              {cancelling ? 'Cancelling…' : 'Cancel order'}
+            </button>
+          )}
         </div>
 
         <div className="slip slip--pad" style={{ marginTop: 24 }}>
           <ol className="steps">
             <li className="done">
               <b>Order placed</b>
-              {order.placedAtLabel}
+              {formatShortDate(order.createdAt)}
             </li>
             <li className={isPaid ? 'done' : undefined}>
               <b>Paid</b>
-              {isPaid ? order.paidAtLabel ?? 'Confirmed' : 'Pending'}
+              {isPaid ? 'Confirmed' : 'Pending'}
             </li>
             <li className={isHandedOver ? 'done' : undefined}>
               <b>Car handed over</b>
-              {isHandedOver ? primaryItem.fromLabel : 'At pick-up'}
+              {isHandedOver && primaryItem ? formatShortDateTime(primaryItem.startDate) : 'At pick-up'}
             </li>
             <li className={isReturned ? 'done' : undefined}>
               <b>Car returned</b>
-              {isReturned ? primaryItem.toLabel : 'At return'}
+              {isReturned && primaryItem ? formatShortDateTime(primaryItem.endDate) : 'At return'}
             </li>
           </ol>
         </div>
@@ -65,110 +148,72 @@ export function RentalDetailPage() {
         <div className="split">
           <div className="stack">
             {order.items.map((item) => (
-              <article key={item.plate} className="item slip" style={{ margin: 0 }}>
-                <div className="item__img" style={item.image ? undefined : { color: item.silhouetteColor }}>
-                  {item.image ? (
-                    <img src={item.image} alt={item.modelName} />
-                  ) : (
-                    <CarSilhouette shape={item.silhouette} />
-                  )}
+              <article key={item.id} className="item slip" style={{ margin: 0 }}>
+                <div className="item__img">
+                  {item.imageUrl ? <img src={item.imageUrl} alt={item.description} /> : <CarSilhouette shape="hatch" />}
                 </div>
                 <div>
                   <div className="item__head">
                     <h2>
-                      <Link to={`/cars/${plateToParam(item.plate)}`} style={{ color: 'inherit' }}>
-                        {item.modelName} {item.year}
+                      <Link to={`/cars/${plateToParam(item.licensePlate)}`} style={{ color: 'inherit' }}>
+                        {item.description}
                       </Link>
                     </h2>
-                    <KeyTag label={item.plate} />
+                    <KeyTag label={item.licensePlate} />
                   </div>
-                  {item.bookingRef && (
+                  {item.bookingReference && (
                     <p className="muted" style={{ margin: 0 }}>
-                      Booking {item.bookingRef}
+                      Booking {item.bookingReference}
+                      {item.reservationStatus ? ` · ${item.reservationStatus}` : ''}
                     </p>
                   )}
                   <div className="item__when">
                     <div className="field-read">
                       <small>Pick-up</small>
-                      <b>{item.fromLabel}</b>
+                      <b>{formatShortDateTime(item.startDate)}</b>
                     </div>
                     <div className="field-read">
                       <small>Return</small>
-                      <b>{item.toLabel}</b>
+                      <b>{formatShortDateTime(item.endDate)}</b>
                     </div>
                     <div className="field-read">
                       <small>Length</small>
-                      <b>{formatDays(item.days)}</b>
+                      <b>{formatDays(item.rentalDays)}</b>
                     </div>
                   </div>
                   <dl className="lines">
                     <div>
-                      <dt>{item.modelName}, daily rate snapshot</dt>
+                      <dt>Daily rate snapshot</dt>
                       <dd>{formatLei(item.dailyRate)} a day</dd>
                     </div>
+                    {item.features.length > 0 && (
+                      <div>
+                        <dt>Installed features</dt>
+                        <dd>{item.features.map((f) => f.name).join(', ')}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Extras</dt>
-                      <dd>{item.extrasSummary}</dd>
+                      <dd>
+                        {item.extraOptions.length > 0
+                          ? item.extraOptions.map((e) => `${e.name} (${formatLei(e.totalPrice)})`).join(', ')
+                          : 'None'}
+                      </dd>
                     </div>
                     <div>
                       <dt>
-                        {formatDays(item.days)} × {item.dailyRate} lei
+                        {formatDays(item.rentalDays)} × {item.dailyRate} lei
+                        {item.extrasTotal > 0 ? ` + ${formatLei(item.extrasTotal)}` : ''}
                       </dt>
                       <dd>
                         <b>{formatLei(item.lineTotal)}</b>
                       </dd>
                     </div>
                   </dl>
-                  <p className="fine">Prices as they were on the day you ordered.</p>
+                  <p className="fine">Prices locked as immutable snapshots on the day you ordered.</p>
                 </div>
               </article>
             ))}
-
-            {isReturned && (
-              <form className="slip slip--pad" onSubmit={handleReviewSubmit}>
-                {reviewSaved && (
-                  <Alert tone="success">
-                    Thanks. Your review of the {primaryItem.modelName} is saved.
-                  </Alert>
-                )}
-                <h2 style={{ marginBottom: 6 }}>How was the {primaryItem.modelName.split(' ').at(-1)}?</h2>
-                <p className="muted">Your review appears on the {primaryItem.modelName} page with your first name.</p>
-                <fieldset className="field" style={{ border: 0, padding: 0, marginInline: 0 }}>
-                  <legend>Rating</legend>
-                  <span className="starpick">
-                    {(['5', '4', '3', '2', '1'] as const).map((star) => (
-                      <span key={star}>
-                        <input
-                          type="radio"
-                          name="stars"
-                          id={`s${star}`}
-                          value={star}
-                          checked={rating === star}
-                          onChange={(e) => setRating(e.target.value)}
-                          required
-                        />
-                        <label htmlFor={`s${star}`} title={`${star} out of 5`}>
-                          ★
-                        </label>
-                      </span>
-                    ))}
-                  </span>
-                </fieldset>
-                <div className="field">
-                  <label htmlFor="r-text">Your review</label>
-                  <textarea
-                    className="input"
-                    id="r-text"
-                    placeholder="What should the next renter know?"
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                  />
-                </div>
-                <button className="btn btn--primary" type="submit">
-                  Save review
-                </button>
-              </form>
-            )}
           </div>
 
           <aside className="sum slip">
@@ -177,37 +222,33 @@ export function RentalDetailPage() {
               <h2>Receipt</h2>
               <dl className="lines">
                 {order.items.map((item) => (
-                  <div key={item.plate}>
-                    <dt>
-                      {item.modelName}, {item.plate}
-                    </dt>
+                  <div key={item.id}>
+                    <dt>{item.description}</dt>
                     <dd>{formatLei(item.lineTotal)}</dd>
                   </div>
                 ))}
                 <div>
-                  <dt>Pick-up at {order.pickupName}</dt>
+                  <dt>Pick-up at {order.pickupLocationName}</dt>
                   <dd>{order.pickupFee > 0 ? formatLei(order.pickupFee) : 'free'}</dd>
                 </div>
                 <div className="total">
-                  <dt>{order.isPaid ? 'Total paid' : 'Total due'}</dt>
-                  <dd>{formatLei(order.total)}</dd>
+                  <dt>{isPaid ? 'Total paid' : 'Total due'}</dt>
+                  <dd>{formatLei(order.totalAmount)}</dd>
                 </div>
               </dl>
               <hr />
               <p style={{ marginBottom: 4 }}>
-                <b>{order.isPaid ? 'Paid by card' : 'Payment pending'}</b>
+                <b>{isPaid ? 'Paid by card' : 'Payment pending'}</b>
               </p>
               <p className="fine" style={{ margin: 0 }}>
-                {order.isPaid ? order.paidAtLabel ?? 'Confirmed through Stripe.' : 'Not paid yet.'}
+                {isPaid ? 'Confirmed through Stripe.' : 'Not paid yet.'}
               </p>
               <hr />
               <p style={{ marginBottom: 4 }}>
                 <b>Billing address</b>
               </p>
               <p className="fine" style={{ margin: 0, whiteSpace: 'pre-line' }}>
-                {order.billingName}
-                {'\n'}
-                {order.billingAddress}
+                {order.billingAddressSnapshot}
               </p>
             </div>
           </aside>
