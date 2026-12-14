@@ -27,6 +27,8 @@ public sealed class ApiFixture : IAsyncLifetime
 
     public HttpClient CreateClient() => _factory.CreateClient();
 
+    public IServiceScope CreateScope() => _factory.Services.CreateScope();
+
     public async Task<AutoRentDbContext> CreateDbContextAsync() =>
         await _factory.Services.GetRequiredService<IDbContextFactory<AutoRentDbContext>>().CreateDbContextAsync();
 

@@ -35,7 +35,14 @@ export function App() {
         <Route path="rentals" element={<RentalsPage />} />
         <Route path="rentals/:orderNumber" element={<RentalDetailPage />} />
         <Route path="saved" element={<SavedCarsPage />} />
-        <Route path="account" element={<AccountPage />} />
+        <Route
+          path="account"
+          element={
+            <RequireAuth>
+              <AccountPage />
+            </RequireAuth>
+          }
+        />
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route path="*" element={<NotFound />} />

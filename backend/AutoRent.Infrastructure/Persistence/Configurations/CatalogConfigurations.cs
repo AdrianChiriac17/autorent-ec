@@ -42,6 +42,10 @@ internal sealed class CarModelImageConfiguration : IEntityTypeConfiguration<CarM
         b.ToTable("CarModelImages");
         b.Property(x => x.ImageUrl).HasMaxLength(500).IsRequired();
         b.HasIndex(x => new { x.CarModelId, x.SortOrder });
+        b.HasIndex(x => x.CarModelId)
+            .IsUnique()
+            .HasFilter("\"IsPrimary\" = true")
+            .HasDatabaseName("UX_CarModelImages_CarModelId_Primary");
 
         b.HasOne(x => x.CarModel).WithMany(x => x.Images)
             .HasForeignKey(x => x.CarModelId).OnDelete(DeleteBehavior.Cascade);

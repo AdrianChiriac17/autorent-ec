@@ -55,6 +55,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await authApi.logout().catch(() => undefined)
         signOutLocally()
       },
+      updateProfile: async (request) => {
+        const user = await authApi.updateProfile(request)
+        setState({ status: 'authenticated', user })
+        return user
+      },
     }),
     [state, startSession, signOutLocally],
   )

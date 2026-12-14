@@ -20,6 +20,7 @@ namespace AutoRent.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("AutoRent.Domain.Entities.Car", b =>
@@ -208,6 +209,11 @@ namespace AutoRent.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CarModelId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CarModelImages_CarModelId_Primary")
+                        .HasFilter("\"IsPrimary\" = true");
 
                     b.HasIndex("CarModelId", "SortOrder");
 
@@ -453,6 +459,9 @@ namespace AutoRent.Infrastructure.Persistence.Migrations
                     b.HasIndex("PickupLocationId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("PaymentStatus", "CreatedAt")
+                        .HasDatabaseName("IX_Orders_PaymentStatus_CreatedAt");
 
                     b.HasIndex("UserId", "CreatedAt");
 
@@ -730,6 +739,10 @@ namespace AutoRent.Infrastructure.Persistence.Migrations
                     b.HasIndex("BookingReference")
                         .IsUnique();
 
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("IX_Reservations_ExpiresAt_PendingPayment")
+                        .HasFilter("\"Status\" = 'PendingPayment'");
+
                     b.HasIndex("OrderItemId")
                         .IsUnique();
 
@@ -771,12 +784,13 @@ namespace AutoRent.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CarModelId");
-
                     b.HasIndex("ReservationId")
                         .IsUnique();
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("CarModelId", "IsHidden")
+                        .HasDatabaseName("IX_Reviews_CarModelId_IsHidden");
 
                     b.ToTable("Reviews", null, t =>
                         {

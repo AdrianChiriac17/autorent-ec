@@ -2,6 +2,7 @@ using AutoRent.Application.Abstractions;
 using AutoRent.Domain.Entities;
 using AutoRent.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace AutoRent.Infrastructure.Persistence;
 
@@ -50,6 +51,38 @@ public sealed class AutoRentDbContext(DbContextOptions<AutoRentDbContext> option
         configurationBuilder.Properties<ReservationStatus>().HaveConversion<string>().HaveMaxLength(20);
     }
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasPostgresExtension("btree_gist");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AutoRentDbContext).Assembly);
+    }
+
+    public async Task<TResult> ExecuteInTransactionAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> action,
+        CancellationToken cancellationToken = default)
+    {
+        return await Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+        {
+            await using var transaction = await Database.BeginTransactionAsync(ct);
+            var result = await action(ct);
+            await transaction.CommitAsync(ct);
+            return result;
+        }, cancellationToken);
+    }
+
+    public Task ExecuteInTransactionAsync(
+        Func<CancellationToken, Task> action,
+        CancellationToken cancellationToken = default) =>
+        ExecuteInTransactionAsync<object?>(async ct =>
+        {
+            await action(ct);
+            return null;
+        }, cancellationToken);
+
+    public bool IsReservationOverlapViolation(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.ExclusionViolation,
+            ConstraintName: "EX_Reservations_NoOverlap",
+        };
 }

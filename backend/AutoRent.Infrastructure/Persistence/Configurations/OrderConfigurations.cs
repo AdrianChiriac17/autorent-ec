@@ -33,6 +33,8 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         b.HasIndex(x => x.OrderNumber).IsUnique();
         b.HasIndex(x => new { x.UserId, x.CreatedAt });
         b.HasIndex(x => x.Status);
+        b.HasIndex(x => new { x.PaymentStatus, x.CreatedAt })
+            .HasDatabaseName("IX_Orders_PaymentStatus_CreatedAt");
 
         b.HasOne(x => x.User).WithMany(x => x.Orders)
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
