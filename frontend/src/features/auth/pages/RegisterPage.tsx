@@ -40,22 +40,41 @@ export function RegisterPage() {
 
   return (
     <AuthCard
-      title="Create your account"
-      subtitle="Book cars in Craiova in a few clicks."
+      title="Create account"
+      subtitle="You need an account to rent, so your cart and orders stay with you."
       footer={
         <>
-          Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-ink underline underline-offset-4">
-            Log in
-          </Link>
+          Already have one? <Link to="/login">Log in</Link>
         </>
       }
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate>
         {error && !hasFieldErrors && <Alert>{error.message}</Alert>}
-        <TextField label="Full name" autoComplete="name" required value={form.fullName} onChange={update('fullName')} error={fieldError('fullName')} />
-        <TextField label="Email" type="email" autoComplete="email" required value={form.email} onChange={update('email')} error={fieldError('email')} />
-        <TextField label="Phone (optional)" type="tel" autoComplete="tel" value={form.phone} onChange={update('phone')} error={fieldError('phone')} />
+        <TextField
+          label="Full name"
+          autoComplete="name"
+          required
+          value={form.fullName}
+          onChange={update('fullName')}
+          error={fieldError('fullName')}
+        />
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          required
+          value={form.email}
+          onChange={update('email')}
+          error={fieldError('email')}
+        />
+        <TextField
+          label="Phone, optional"
+          type="tel"
+          autoComplete="tel"
+          value={form.phone}
+          onChange={update('phone')}
+          error={fieldError('phone')}
+        />
         <TextField
           label="Password"
           type="password"
@@ -67,7 +86,7 @@ export function RegisterPage() {
           error={fieldError('password')}
           hint="At least 8 characters."
         />
-        <Button type="submit" busy={submitting} className="w-full">
+        <Button type="submit" busy={submitting} block>
           Create account
         </Button>
       </form>

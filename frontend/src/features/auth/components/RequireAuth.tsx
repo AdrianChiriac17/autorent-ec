@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { Spinner } from '../../../components/Spinner'
 import { useAuth } from '../hooks/useAuth'
 
@@ -23,9 +23,18 @@ export function RequireAuth({ children, admin = false }: Props) {
 
   if (admin && !state.user.isAdmin) {
     return (
-      <div className="mx-auto max-w-md px-4 py-16 text-center">
-        <h1 className="font-display text-2xl font-bold">Admins only</h1>
-        <p className="mt-2 text-muted">Your account doesn't have access to this page.</p>
+      <div className="page">
+        <div className="wrap" style={{ maxWidth: 520 }}>
+          <div className="slip slip--pad">
+            <h1>Admins only</h1>
+            <p className="muted" style={{ marginTop: 8 }}>
+              Your account doesn&apos;t have access to this page.
+            </p>
+            <Link to="/catalog" className="btn" style={{ marginTop: 8 }}>
+              Back to the shop
+            </Link>
+          </div>
+        </div>
       </div>
     )
   }

@@ -5,7 +5,7 @@ type Props = {
   disabled?: boolean
 }
 
-/** An accessible on/off switch (role="switch"); the visible label can be hidden on small screens. */
+/** An accessible on/off switch (role="switch") matching the rental-counter .switch style. */
 export function Switch({ checked, onChange, label, disabled = false }: Props) {
   return (
     <button
@@ -15,14 +15,7 @@ export function Switch({ checked, onChange, label, disabled = false }: Props) {
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? 'bg-success' : 'bg-line'
-      }`}
-    >
-      <span
-        aria-hidden
-        className={`inline-block size-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`}
-      />
-    </button>
+      className="switch"
+    />
   )
 }

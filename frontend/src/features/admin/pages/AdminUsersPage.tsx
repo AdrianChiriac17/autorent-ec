@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router'
 import { Alert } from '../../../components/Alert'
 import { Button } from '../../../components/Button'
 import { Spinner } from '../../../components/Spinner'
+import { StatusChip } from '../../../components/StatusChip'
 import { Switch } from '../../../components/Switch'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useAdminUsers } from '../hooks/useAdminUsers'
@@ -36,70 +37,91 @@ export function AdminUsersPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent-strong">Administration</p>
-          <h1 className="font-display text-3xl font-bold tracking-tight">Users</h1>
-          {state.status === 'ready' && (
-            <p className="mt-1 text-sm text-muted">
-              {state.data.totalCount} {state.data.totalCount === 1 ? 'account' : 'accounts'}
-            </p>
-          )}
-        </div>
-        <label className="w-full sm:w-72">
-          <span className="sr-only">Search users by name or email</span>
+    <div className="page">
+      <div className="wrap">
+        <h1>Users</h1>
+        <div className="row row--between" style={{ margin: '20px 0' }}>
+          <p className="muted" style={{ margin: 0 }}>
+            {state.status === 'ready'
+              ? `${state.data.totalCount} ${state.data.totalCount === 1 ? 'account' : 'accounts'}`
+              : 'Loading accounts'}
+          </p>
           <input
+            className="input"
+            style={{ maxWidth: 300 }}
             type="search"
-            placeholder="Search name or email"
+            placeholder="Name or email"
+            aria-label="Search users"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            className="block min-h-11 w-full rounded-lg border border-line bg-white px-3 outline-none focus:border-ink"
           />
-        </label>
-      </header>
+        </div>
 
-      <div className="mt-6">
         {state.status === 'loading' && <Spinner label="Loading users" />}
         {state.status === 'error' && <Alert>{state.error.message}</Alert>}
         {state.status === 'ready' && state.data.items.length === 0 && (
-          <Alert tone="info">{search ? `No users match “${search}”.` : 'There are no users yet.'}</Alert>
+          <div className="slip slip--pad" style={{ marginTop: 16 }}>
+            <h3>No user matches</h3>
+            <p className="muted" style={{ margin: '6px 0 0' }}>
+              {search ? `No accounts match “${search}”. Check the spelling or search by email.` : 'There are no users yet.'}
+            </p>
+          </div>
         )}
+
         {state.status === 'ready' && state.data.items.length > 0 && (
           <>
-            <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
-              <li className="hidden grid-cols-[1fr_7rem_7rem] gap-4 bg-paper px-5 py-3 text-xs font-semibold uppercase tracking-wider text-muted md:grid">
-                <span>User</span>
-                <span className="text-center">Admin</span>
-                <span className="text-center">Active</span>
-              </li>
-              {state.data.items.map((user) => (
-                <UserRow
-                  key={user.id}
-                  user={user}
-                  isSelf={user.id === currentUserId}
-                  saving={savingId === user.id}
-                  error={rowError?.id === user.id ? rowError.message : undefined}
-                  onChange={(request) => updateAccess(user.id, request)}
-                />
-              ))}
-            </ul>
+            <div className="slip tablewrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>City</th>
+                    <th>Admin</th>
+                    <th>Can log in</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.data.items.map((user) => (
+                    <UserRow
+                      key={user.id}
+                      user={user}
+                      isSelf={user.id === currentUserId}
+                      saving={savingId === user.id}
+                      error={rowError?.id === user.id ? rowError.message : undefined}
+                      onChange={(request) => updateAccess(user.id, request)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             {state.data.totalPages > 1 && (
-              <nav aria-label="Pagination" className="mt-4 flex items-center justify-between gap-2">
-                <Button variant="ghost" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
-                  ← Previous
-                </Button>
-                <span className="text-sm text-muted">
+              <nav aria-label="Pagination" className="pager">
+                <span className="muted">
                   Page {state.data.page} of {state.data.totalPages}
                 </span>
-                <Button variant="ghost" disabled={page >= state.data.totalPages} onClick={() => goToPage(page + 1)}>
-                  Next →
-                </Button>
+                <div className="row">
+                  <Button variant="secondary" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
+                    ← Previous
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={page >= state.data.totalPages}
+                    onClick={() => goToPage(page + 1)}
+                  >
+                    Next →
+                  </Button>
+                </div>
               </nav>
             )}
           </>
         )}
+
+        <p className="fine">
+          You cannot remove your own admin rights or block your own account. A blocked user is logged out on their next
+          request.
+        </p>
       </div>
     </div>
   )
@@ -115,36 +137,33 @@ type RowProps = {
 
 function UserRow({ user, isSelf, saving, error, onChange }: RowProps) {
   return (
-    <li className="grid gap-3 px-5 py-4 md:grid-cols-[1fr_7rem_7rem] md:items-center md:gap-4">
-      <div className="min-w-0">
-        <p className="truncate font-semibold">
-          {user.fullName}
-          {isSelf && <span className="ml-2 rounded-full bg-accent/20 px-2 py-0.5 text-xs font-semibold text-ink">You</span>}
-        </p>
-        <p className="truncate text-sm text-muted">{user.email}</p>
-        {(user.phone || user.city) && (
-          <p className="truncate text-xs text-muted">{[user.phone, user.city].filter(Boolean).join(' · ')}</p>
+    <tr>
+      <td>
+        <b>{user.fullName}</b> {isSelf && <StatusChip>You</StatusChip>}
+        {error && (
+          <p className="muted" style={{ margin: '4px 0 0', color: 'var(--stamp-red)' }}>
+            {error}
+          </p>
         )}
-        {error && <p className="mt-1 text-sm text-danger">{error}</p>}
-      </div>
-      <div className="flex items-center justify-between md:justify-center">
-        <span className="text-sm text-muted md:hidden">Admin</span>
+      </td>
+      <td>{user.email}</td>
+      <td>{user.city ?? '—'}</td>
+      <td>
         <Switch
-          label={`Admin rights for ${user.fullName}`}
+          label={`${user.fullName} is an admin`}
           checked={user.isAdmin}
           disabled={saving || isSelf}
           onChange={(isAdmin) => onChange({ isAdmin })}
         />
-      </div>
-      <div className="flex items-center justify-between md:justify-center">
-        <span className="text-sm text-muted md:hidden">Active</span>
+      </td>
+      <td>
         <Switch
-          label={`Account active for ${user.fullName}`}
+          label={`${user.fullName} can log in`}
           checked={user.isAccountActive}
           disabled={saving || isSelf}
           onChange={(isAccountActive) => onChange({ isAccountActive })}
         />
-      </div>
-    </li>
+      </td>
+    </tr>
   )
 }
