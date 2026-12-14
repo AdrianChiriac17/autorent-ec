@@ -11,7 +11,7 @@ namespace AutoRent.Infrastructure.Persistence.Seed;
 /// </summary>
 internal static class DevelopmentSeeder
 {
-    private static readonly string[] BrandNames = ["Dacia", "Renault", "Volkswagen", "Skoda"];
+    private static readonly string[] BrandNames = ["Dacia", "Renault", "Volkswagen", "Skoda", "Toyota", "Ford"];
 
     public static async Task SeedAsync(DbContext db, SeedOptions options, CancellationToken ct)
     {
@@ -71,7 +71,8 @@ internal static class DevelopmentSeeder
         }
 
         // UniquePerCar is the same for every definition in a group: Engine/Transmission exclusive, Comfort/Assistance not.
-        Define(FeatureGroup.Engine, true, "1.0 TCe 90 HP", "1.5 dCi 115 HP", "1.5 TSI 150 HP", "2.0 TDI 150 HP");
+        Define(FeatureGroup.Engine, true,
+            "1.0 TCe 90 HP", "1.0 EcoBoost 125 HP", "1.5 dCi 115 HP", "1.8 Hybrid 140 HP", "1.5 TSI 150 HP", "2.0 TDI 150 HP");
         Define(FeatureGroup.Transmission, true, "Manual", "Automatic");
         Define(FeatureGroup.Comfort, false, "Heated seats", "Navigation", "Panoramic roof");
         Define(FeatureGroup.Assistance, false, "Parking sensors", "Rear camera", "Adaptive cruise control");
@@ -94,6 +95,15 @@ internal static class DevelopmentSeeder
                 IsActive = true,
             };
             db.Set<CarModel>().Add(model);
+
+            // Deterministic ordered gallery per model; SortOrder 0 is primary.
+            db.Set<CarModelImage>().AddRange(spec.Images.Select((url, idx) => new CarModelImage
+            {
+                CarModel = model,
+                ImageUrl = url,
+                SortOrder = idx,
+                IsPrimary = idx == 0,
+            }));
 
             // Model-specific surcharges for global features.
             var features = spec.FeaturePrices.ToDictionary(
@@ -133,7 +143,10 @@ internal static class DevelopmentSeeder
 
         db.Set<ExtraOption>().AddRange(
             new ExtraOption { Name = "Child seat", Price = 15m, PricingType = PricingType.PerDay },
+            new ExtraOption { Name = "Booster seat", Price = 10m, PricingType = PricingType.PerDay },
             new ExtraOption { Name = "Roof box", Price = 25m, PricingType = PricingType.PerDay },
+            new ExtraOption { Name = "Bike/ski rack", Price = 20m, PricingType = PricingType.PerDay },
+            new ExtraOption { Name = "Extended insurance", Price = 35m, PricingType = PricingType.PerDay },
             new ExtraOption { Name = "Additional driver", Price = 50m, PricingType = PricingType.Fixed },
             new ExtraOption { Name = "Prepaid full tank", Price = 300m, PricingType = PricingType.Fixed });
 

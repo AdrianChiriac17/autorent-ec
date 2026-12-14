@@ -1,40 +1,57 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { CarSilhouette } from '../components/CarSilhouette'
-import { KeyDots } from '../components/KeyDots'
+import { Alert } from '../components/Alert'
 import { KeyTag } from '../components/KeyTag'
-import { computeRentalDays, formatDays, MOCK_MODELS } from '../data/mockData'
+import { Spinner } from '../components/Spinner'
+import { catalogApi } from '../features/catalog/api/catalogApi'
+import { ModelCard } from '../features/catalog/components/ModelCard'
+import type { CarBrand, CarModelSummary } from '../features/catalog/types'
+import { calculateRentalDays, carryDateQuery, defaultRentalWindow } from '../features/catalog/utils/dates'
+import { ApiError } from '../lib/http'
 import { useMockStore } from '../lib/useMockStore'
-
-const featuredSlugs = ['dacia-logan', 'dacia-duster', 'volkswagen-golf-8'] as const
-
-const categoryTiles = [
-  { type: 'City car', title: 'City car', text: '9 models from 140 lei a day. Easy to park on Calea Unirii.' },
-  { type: 'Family saloon', title: 'Family saloon', text: '8 models from 150 lei a day. Big boot, five seats.' },
-  { type: 'SUV', title: 'SUV', text: '8 models from 220 lei a day. For the road to Rânca.' },
-  { type: 'Estate', title: 'Estate', text: '7 models from 210 lei a day. Up to seven seats.' },
-] as const
 
 export function HomePage() {
   const { dates, setDates } = useMockStore()
   const navigate = useNavigate()
-  const [from, setFrom] = useState(dates.from)
-  const [to, setTo] = useState(dates.to)
+  const fallback = useState(defaultRentalWindow)[0]
+  const [from, setFrom] = useState(dates.from || fallback.startLocal)
+  const [to, setTo] = useState(dates.to || fallback.endLocal)
 
-  const dayCount = computeRentalDays(from, to)
+  const [brands, setBrands] = useState<CarBrand[]>([])
+  const [featured, setFeatured] = useState<CarModelSummary[]>([])
+  const [totalModels, setTotalModels] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      catalogApi.listBrands(controller.signal),
+      catalogApi.listModels({ page: 1, pageSize: 6, sort: 'priceAsc' }, controller.signal),
+    ])
+      .then(([brandRows, modelPage]) => {
+        setBrands(brandRows)
+        setFeatured(modelPage.items)
+        setTotalModels(modelPage.totalCount)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setLoadError(error instanceof ApiError ? error.message : 'Could not load featured fleet.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [])
+
+  const dayCount = calculateRentalDays(from, to)
   const isValid = dayCount > 0
-
-  const featuredModels = featuredSlugs
-    .map((slug) => MOCK_MODELS.find((m) => m.slug === slug))
-    .filter((m): m is NonNullable<typeof m> => m !== undefined)
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!isValid) {
-      return
-    }
+    if (!isValid) return
     setDates({ from, to })
-    navigate('/catalog')
+    navigate(`/catalog${carryDateQuery(from, to)}`)
   }
 
   return (
@@ -72,7 +89,7 @@ export function HomePage() {
               </div>
               <p className="fine" style={{ margin: '0 0 12px', color: isValid ? undefined : 'var(--stamp-red)' }}>
                 {isValid
-                  ? `${formatDays(dayCount)}. A started day counts as a full day.`
+                  ? `${dayCount} ${dayCount === 1 ? 'day' : 'days'}. A started day counts as a full day.`
                   : 'The return must be after the pick-up.'}
               </p>
               <button className="btn btn--primary" type="submit" disabled={!isValid}>
@@ -81,13 +98,12 @@ export function HomePage() {
             </form>
           </div>
           <div>
-            <img src="/img/logan.png" alt="Silver Dacia Logan" />
+            <img src="/images/cars/logan.png" alt="Silver Dacia Logan" />
             <div className="hero__keys" aria-label="Some of the cars in the fleet">
-              <KeyTag label="DJ 01 ARC" />
-              <KeyTag label="DJ 02 ARC" />
-              <KeyTag label="DJ 05 ARC" />
-              <KeyTag label="DJ 08 ARC" />
-              <KeyTag label="42 keys in all" out style={{ color: 'var(--ink-2)' }} />
+              <KeyTag label="DJ-01-ARC" />
+              <KeyTag label="DJ-02-ARC" />
+              <KeyTag label="DJ-07-ARC" />
+              <KeyTag label={totalModels > 0 ? `${totalModels} models in fleet` : 'Craiova fleet'} out style={{ color: 'var(--ink-2)' }} />
             </div>
           </div>
         </div>
@@ -95,17 +111,21 @@ export function HomePage() {
 
       <div className="page" style={{ paddingTop: 8 }}>
         <div className="wrap">
-          <section className="band">
-            <h2>What kind of car?</h2>
-            <div className="tiles">
-              {categoryTiles.map((tile) => (
-                <Link key={tile.type} className="tile slip" to={`/catalog?type=${encodeURIComponent(tile.type)}`}>
-                  <b>{tile.title}</b>
-                  <span className="muted">{tile.text}</span>
-                </Link>
-              ))}
-            </div>
-          </section>
+          {brands.length > 0 && (
+            <section className="band">
+              <h2>Browse by brand</h2>
+              <div className="tiles">
+                {brands.map((brand) => (
+                  <Link key={brand.id} className="tile slip" to={`/brands/${brand.id}`}>
+                    <b>{brand.name}</b>
+                    <span className="muted">
+                      {brand.modelCount} {brand.modelCount === 1 ? 'model' : 'models'} in fleet
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="band">
             <h2>How renting works</h2>
@@ -133,35 +153,18 @@ export function HomePage() {
 
           <section className="band">
             <div className="row row--between" style={{ marginBottom: 14 }}>
-              <h2>Rented most this month</h2>
-              <Link to="/catalog">See all 32 models</Link>
+              <h2>Popular models in Craiova</h2>
+              <Link to="/catalog">{totalModels > 0 ? `See all ${totalModels} models` : 'See all models'}</Link>
             </div>
-            <div className="grid">
-              {featuredModels.map((model) => (
-                <Link key={model.slug} className="model" to={`/models/${model.slug}`}>
-                  <div className="model__img" style={model.image ? undefined : { color: model.silhouetteColor }}>
-                    {model.image ? (
-                      <img src={model.image} alt={model.name} />
-                    ) : (
-                      <CarSilhouette shape={model.silhouette} />
-                    )}
-                  </div>
-                  <div className="model__body">
-                    <h3>{model.name}</h3>
-                    <span className="muted">
-                      {model.year}, {model.seats} seats, {model.type.toLowerCase()}
-                    </span>
-                    <p className="model__price">
-                      from <b>{model.basePricePerDay}</b> lei a day
-                    </p>
-                    <p className="model__free">
-                      <KeyDots filled={model.freeCount} total={model.totalCount} /> {model.freeCount} of {model.totalCount}{' '}
-                      cars free
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
+            {loading && <Spinner label="Loading models" />}
+            {loadError && <Alert>{loadError}</Alert>}
+            {!loading && !loadError && (
+              <div className="grid">
+                {featured.map((model) => (
+                  <ModelCard key={model.id} model={model} startDate={from} endDate={to} />
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="band">

@@ -1,137 +1,182 @@
-import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { CarSilhouette } from '../../../components/CarSilhouette'
-import { KeyDots } from '../../../components/KeyDots'
-import {
-  computeRentalDays,
-  formatDateRangeCompact,
-  formatDays,
-  formatShortDateTime,
-  MOCK_MODELS,
-  type CarTypeCategory,
-} from '../../../data/mockData'
-import { useMockStore } from '../../../lib/useMockStore'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { Alert } from '../../../components/Alert'
+import { Spinner } from '../../../components/Spinner'
+import { ApiError } from '../../../lib/http'
+import { catalogApi } from '../api/catalogApi'
+import { ModelCard } from '../components/ModelCard'
+import type { CarBrand, CarModelSummary, FeatureDefinition, FeatureGroupName, PagedResult } from '../types'
+import { calculateRentalDays, localInputToIsoUtc, parseFeatureIdList } from '../utils/dates'
 
-const TYPES: readonly { label: CarTypeCategory; count: number }[] = [
-  { label: 'City car', count: 9 },
-  { label: 'Family saloon', count: 8 },
-  { label: 'SUV', count: 8 },
-  { label: 'Estate', count: 7 },
+const FEATURE_GROUPS: ReadonlyArray<{ group: FeatureGroupName; label: string }> = [
+  { group: 'Transmission', label: 'Gearbox' },
+  { group: 'Engine', label: 'Engine' },
+  { group: 'Comfort', label: 'Comfort' },
+  { group: 'Assistance', label: 'Driver assistance' },
 ]
 
-const BRANDS: readonly { label: string; count: number }[] = [
-  { label: 'Dacia', count: 11 },
-  { label: 'Renault', count: 8 },
-  { label: 'Skoda', count: 7 },
-  { label: 'Volkswagen', count: 6 },
-]
+const PAGE_SIZE = 12
 
-const GEARBOXES = ['Any', 'Manual', 'Automatic'] as const
-const ENGINES = ['Any', '1.0 TCe 90 HP', '1.5 dCi 115 HP', '1.5 TSI 150 HP', '2.0 TDI 150 HP'] as const
-const COMFORT_FEATURES = ['Heated seats', 'Navigation', 'Panoramic roof'] as const
-const ASSIST_FEATURES = ['Parking sensors', 'Rear camera', 'Adaptive cruise control'] as const
-const SORT_OPTIONS = ['Price: low to high', 'Price: high to low', 'Best rated', 'Name A to Z'] as const
+type LoadState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; data: PagedResult<CarModelSummary> }
 
-function toggleValue(list: string[], value: string): string[] {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
-}
+type LoadedResult = { key: string; state: Exclude<LoadState, { status: 'loading' }> }
 
 export function CatalogPage() {
-  const { dates, setDates } = useMockStore()
+  const { brandId: routeBrandId } = useParams<{ brandId?: string }>()
   const [params, setParams] = useSearchParams()
+
+  const page = Math.max(1, Number(params.get('page')) || 1)
+  const search = params.get('q') ?? ''
+  const selectedBrandId = routeBrandId ? Number(routeBrandId) : Number(params.get('brandId')) || undefined
+  const minPrice = params.get('minPrice') ?? ''
+  const maxPrice = params.get('maxPrice') ?? ''
+  const startDate = params.get('startDate') ?? ''
+  const endDate = params.get('endDate') ?? ''
+  const onlyAvailable = params.get('onlyAvailable') === 'true'
+  const sort = params.get('sort') ?? 'priceAsc'
+  const selectedFeatureIds = useMemo(() => parseFeatureIdList(params.get('featureIds')), [params])
+
+  const [searchInput, setSearchInput] = useState(search)
+  const [brands, setBrands] = useState<CarBrand[]>([])
+  const [features, setFeatures] = useState<FeatureDefinition[]>([])
+  const [loaded, setLoaded] = useState<LoadedResult | null>(null)
   const [editingDates, setEditingDates] = useState(false)
-  const [draftFrom, setDraftFrom] = useState(dates.from)
-  const [draftTo, setDraftTo] = useState(dates.to)
   const [filtersOpen, setFiltersOpen] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia ? !window.matchMedia('(max-width: 960px)').matches : true,
   )
 
-  const selectedTypes = params.getAll('type')
-  const selectedBrands = params.getAll('brand')
-  const selectedGear = params.get('gear') ?? 'Any'
-  const selectedEngine = params.get('engine') ?? 'Any'
-  const selectedFeatures = params.getAll('feature')
-  const onlyFree = params.get('free') === '1'
-  const minPriceRaw = params.get('min') ?? '100'
-  const maxPriceRaw = params.get('max') ?? '400'
-  const search = params.get('q') ?? ''
-  const sort = params.get('sort') ?? 'Price: low to high'
-
-  const minPrice = Number(minPriceRaw) || 0
-  const maxPrice = Number(maxPriceRaw) || Infinity
-  const dayCount = Math.max(1, computeRentalDays(dates.from, dates.to))
-
-  function updateParams(mutator: (next: URLSearchParams) => void) {
-    const next = new URLSearchParams(params)
-    mutator(next)
-    setParams(next, { replace: true })
-  }
-
-  function setMulti(key: string, values: string[]) {
-    updateParams((next) => {
-      next.delete(key)
-      for (const value of values) {
-        next.append(key, value)
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      const trimmed = searchInput.trim()
+      if (trimmed !== search) {
+        const next = new URLSearchParams(params)
+        if (trimmed) next.set('q', trimmed)
+        else next.delete('q')
+        next.delete('page')
+        setParams(next, { replace: true })
       }
-    })
-  }
+    }, 300)
+    return () => clearTimeout(handle)
+  }, [searchInput, search, params, setParams])
 
-  function clearAll() {
-    setParams({}, { replace: true })
-  }
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      catalogApi.listBrands(controller.signal),
+      catalogApi.listFeatureDefinitions(controller.signal),
+    ])
+      .then(([brandRows, featureRows]) => {
+        setBrands(brandRows)
+        setFeatures(featureRows)
+      })
+      .catch(() => {
+        // Metadata fallback is non-blocking; main catalog request surfaces actionable errors.
+      })
+    return () => controller.abort()
+  }, [])
 
-  const filteredModels = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const matches = MOCK_MODELS.filter((model) => {
-      if (selectedTypes.length > 0 && !selectedTypes.includes(model.type)) return false
-      if (selectedBrands.length > 0 && !selectedBrands.includes(model.brand)) return false
-      if (selectedGear !== 'Any' && !model.gears.includes(selectedGear as 'Manual' | 'Automatic')) return false
-      if (selectedEngine !== 'Any' && !model.engines.includes(selectedEngine)) return false
-      if (selectedFeatures.length > 0 && !selectedFeatures.every((f) => model.features.includes(f))) return false
-      if (onlyFree && model.freeCount <= 0) return false
-      if (model.basePricePerDay < minPrice || model.basePricePerDay > maxPrice) return false
-      if (q && !model.name.toLowerCase().includes(q)) return false
-      return true
-    })
+  const dateRangeValid = !startDate || !endDate || startDate < endDate
+  const isoStart = dateRangeValid && startDate && endDate ? localInputToIsoUtc(startDate) : undefined
+  const isoEnd = dateRangeValid && startDate && endDate ? localInputToIsoUtc(endDate) : undefined
 
-    return [...matches].sort((a, b) => {
-      if (sort === 'Price: high to low') return b.basePricePerDay - a.basePricePerDay
-      if (sort === 'Best rated') return b.rating - a.rating
-      if (sort === 'Name A to Z') return a.name.localeCompare(b.name)
-      return a.basePricePerDay - b.basePricePerDay
-    })
-  }, [selectedTypes, selectedBrands, selectedGear, selectedEngine, selectedFeatures, onlyFree, minPrice, maxPrice, search, sort])
+  const featureKey = selectedFeatureIds.join(',')
+  const requestKey = `${page}|${search}|${selectedBrandId ?? ''}|${minPrice}|${maxPrice}|${isoStart ?? ''}|${isoEnd ?? ''}|${onlyAvailable}|${featureKey}|${sort}`
 
-  const activePills: { id: string; label: string; remove: () => void }[] = []
-  for (const type of selectedTypes) {
-    activePills.push({ id: `type-${type}`, label: type, remove: () => setMulti('type', selectedTypes.filter((v) => v !== type)) })
-  }
-  for (const brand of selectedBrands) {
-    activePills.push({ id: `brand-${brand}`, label: brand, remove: () => setMulti('brand', selectedBrands.filter((v) => v !== brand)) })
-  }
-  if (selectedGear !== 'Any') {
-    activePills.push({ id: `gear-${selectedGear}`, label: selectedGear, remove: () => updateParams((n) => n.delete('gear')) })
-  }
-  if (selectedEngine !== 'Any') {
-    activePills.push({ id: `eng-${selectedEngine}`, label: selectedEngine, remove: () => updateParams((n) => n.delete('engine')) })
-  }
-  for (const feature of selectedFeatures) {
-    activePills.push({
-      id: `feat-${feature}`,
-      label: feature,
-      remove: () => setMulti('feature', selectedFeatures.filter((v) => v !== feature)),
-    })
-  }
-  if (onlyFree) {
-    activePills.push({ id: 'free', label: 'Free for my dates', remove: () => updateParams((n) => n.delete('free')) })
-  }
-
-  function applyDraftDates() {
-    if (computeRentalDays(draftFrom, draftTo) > 0) {
-      setDates({ from: draftFrom, to: draftTo })
-      setEditingDates(false)
+  useEffect(() => {
+    if (!dateRangeValid) {
+      return
     }
+
+    const controller = new AbortController()
+
+    catalogApi
+      .listModels(
+        {
+          page,
+          pageSize: PAGE_SIZE,
+          search: search || undefined,
+          brandId: selectedBrandId,
+          minPrice: minPrice ? Number(minPrice) : undefined,
+          maxPrice: maxPrice ? Number(maxPrice) : undefined,
+          startDate: isoStart,
+          endDate: isoEnd,
+          onlyAvailable,
+          featureIds: selectedFeatureIds,
+          sort,
+        },
+        controller.signal,
+      )
+      .then((data) => setLoaded({ key: requestKey, state: { status: 'ready', data } }))
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        const message = error instanceof ApiError ? error.message : 'Failed to load catalog.'
+        setLoaded({ key: requestKey, state: { status: 'error', message } })
+      })
+
+    return () => controller.abort()
+  }, [page, search, selectedBrandId, minPrice, maxPrice, isoStart, isoEnd, onlyAvailable, selectedFeatureIds, sort, dateRangeValid, requestKey])
+
+  const loadState: LoadState = !dateRangeValid
+    ? { status: 'error', message: 'Return date must be after pick-up date.' }
+    : loaded?.key === requestKey
+      ? loaded.state
+      : { status: 'loading' }
+
+  function updateParam(updater: (next: URLSearchParams) => void) {
+    const next = new URLSearchParams(params)
+    updater(next)
+    next.delete('page')
+    setParams(next)
   }
+
+  function setExclusiveFeature(group: FeatureGroupName, chosenId: number | null) {
+    const groupIds = new Set(features.filter((f) => f.featureGroup === group).map((f) => f.id))
+    const remaining = selectedFeatureIds.filter((id) => !groupIds.has(id))
+    if (chosenId !== null) remaining.push(chosenId)
+    updateParam((next) => {
+      if (remaining.length > 0) next.set('featureIds', remaining.join(','))
+      else next.delete('featureIds')
+    })
+  }
+
+  function toggleMultiFeature(id: number) {
+    const exists = selectedFeatureIds.includes(id)
+    const updated = exists ? selectedFeatureIds.filter((x) => x !== id) : [...selectedFeatureIds, id]
+    updateParam((next) => {
+      if (updated.length > 0) next.set('featureIds', updated.join(','))
+      else next.delete('featureIds')
+    })
+  }
+
+  function clearAllFilters() {
+    setSearchInput('')
+    setParams({})
+  }
+
+  function goToPage(target: number) {
+    const next = new URLSearchParams(params)
+    if (target <= 1) next.delete('page')
+    else next.set('page', String(target))
+    setParams(next)
+  }
+
+  const activeBrand = brands.find((b) => b.id === selectedBrandId)
+  const rentalDays = startDate && endDate ? calculateRentalDays(startDate, endDate) : 0
+  const hasFilters = Boolean(
+    search ||
+      (!routeBrandId && selectedBrandId) ||
+      minPrice ||
+      maxPrice ||
+      startDate ||
+      endDate ||
+      onlyAvailable ||
+      selectedFeatureIds.length > 0,
+  )
+
+  const selectedFeatureObjects = features.filter((f) => selectedFeatureIds.includes(f.id))
 
   return (
     <>
@@ -139,57 +184,57 @@ export function CatalogPage() {
         <div className="wrap dates__row">
           <div className="field-read">
             <small>Pick-up</small>
-            <b>{formatShortDateTime(dates.from)}</b>
+            <b>{startDate ? startDate.replace('T', ' ') : 'Any date'}</b>
           </div>
           <div className="field-read">
             <small>Return</small>
-            <b>{formatShortDateTime(dates.to)}</b>
+            <b>{endDate ? endDate.replace('T', ' ') : 'Any date'}</b>
           </div>
-          <div className="field-read">
-            <small>Length</small>
-            <b>{formatDays(dayCount)}</b>
-          </div>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
-              setDraftFrom(dates.from)
-              setDraftTo(dates.to)
-              setEditingDates((prev) => !prev)
-            }}
-          >
+          {rentalDays > 0 && (
+            <div className="field-read">
+              <small>Length</small>
+              <b>
+                {rentalDays} {rentalDays === 1 ? 'day' : 'days'}
+              </b>
+            </div>
+          )}
+          <button className="btn" type="button" onClick={() => setEditingDates((v) => !v)}>
             {editingDates ? 'Close dates' : 'Change dates'}
           </button>
         </div>
         {editingDates && (
-          <div className="wrap" style={{ paddingBottom: 14 }}>
-            <div className="row">
-              <label className="field" style={{ margin: 0 }}>
-                <small>Pick-up</small>
+          <div className="wrap" style={{ paddingBottom: 16 }}>
+            <div className="cols2" style={{ maxWidth: 560, alignItems: 'end' }}>
+              <div className="field">
+                <label htmlFor="cat-from">Pick-up</label>
                 <input
-                  className="input"
+                  id="cat-from"
                   type="datetime-local"
-                  value={draftFrom}
-                  onChange={(e) => setDraftFrom(e.target.value)}
+                  className="input"
+                  value={startDate}
+                  onChange={(e) =>
+                    updateParam((next) => {
+                      if (e.target.value) next.set('startDate', e.target.value)
+                      else next.delete('startDate')
+                    })
+                  }
                 />
-              </label>
-              <label className="field" style={{ margin: 0 }}>
-                <small>Return</small>
+              </div>
+              <div className="field">
+                <label htmlFor="cat-to">Return</label>
                 <input
-                  className="input"
+                  id="cat-to"
                   type="datetime-local"
-                  value={draftTo}
-                  onChange={(e) => setDraftTo(e.target.value)}
+                  className="input"
+                  value={endDate}
+                  onChange={(e) =>
+                    updateParam((next) => {
+                      if (e.target.value) next.set('endDate', e.target.value)
+                      else next.delete('endDate')
+                    })
+                  }
                 />
-              </label>
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={computeRentalDays(draftFrom, draftTo) <= 0}
-                onClick={applyDraftDates}
-              >
-                Apply dates
-              </button>
+              </div>
             </div>
           </div>
         )}
@@ -199,49 +244,68 @@ export function CatalogPage() {
         <div className="wrap">
           <div className="catalog__head">
             <div>
-              <h1>Cars for {formatDateRangeCompact(dates.from, dates.to)}</h1>
+              <h1>{activeBrand ? `${activeBrand.name} models` : 'Cars in Craiova'}</h1>
               <p className="muted" style={{ marginTop: 8 }}>
-                {MOCK_MODELS.length} models shown (up to 24 per page). You choose the exact car, down to its number plate.
+                {loadState.status === 'ready'
+                  ? `${loadState.data.totalCount} ${loadState.data.totalCount === 1 ? 'model' : 'models'}, up to ${PAGE_SIZE} per page. You choose the exact car, down to its number plate.`
+                  : 'Browse models, filter by equipment, and pick an exact car.'}
               </p>
             </div>
+            {brands.length > 0 && (
+              <nav aria-label="Brands" className="tabs">
+                <Link
+                  to="/catalog"
+                  className="btn"
+                  style={!selectedBrandId ? { background: 'var(--ink)', color: '#fff' } : undefined}
+                >
+                  All brands
+                </Link>
+                {brands.map((brand) => (
+                  <Link
+                    key={brand.id}
+                    to={`/brands/${brand.id}`}
+                    className="btn"
+                    style={selectedBrandId === brand.id ? { background: 'var(--ink)', color: '#fff' } : undefined}
+                  >
+                    {brand.name} ({brand.modelCount})
+                  </Link>
+                ))}
+              </nav>
+            )}
           </div>
 
           <div className="catalog">
             <details
               className="filters slip"
               open={filtersOpen}
-              onToggle={(e) => setFiltersOpen((e.currentTarget as HTMLDetailsElement).open)}
+              onToggle={(e) => setFiltersOpen(e.currentTarget.open)}
             >
-              <summary>{activePills.length > 0 ? `Filters (${activePills.length} applied)` : 'Filters'}</summary>
+              <summary>Filters {selectedFeatureIds.length > 0 ? `(${selectedFeatureIds.length} applied)` : ''}</summary>
               <div>
                 <form onSubmit={(e) => e.preventDefault()}>
-                  <fieldset>
-                    <legend>Type</legend>
-                    {TYPES.map((t) => (
-                      <label key={t.label} className="check">
-                        <input
-                          type="checkbox"
-                          checked={selectedTypes.includes(t.label)}
-                          onChange={() => setMulti('type', toggleValue(selectedTypes, t.label))}
-                        />{' '}
-                        {t.label} <span className="count">{t.count}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-
-                  <fieldset>
-                    <legend>Brand</legend>
-                    {BRANDS.map((b) => (
-                      <label key={b.label} className="check">
-                        <input
-                          type="checkbox"
-                          checked={selectedBrands.includes(b.label)}
-                          onChange={() => setMulti('brand', toggleValue(selectedBrands, b.label))}
-                        />{' '}
-                        {b.label} <span className="count">{b.count}</span>
-                      </label>
-                    ))}
-                  </fieldset>
+                  {!routeBrandId && brands.length > 0 && (
+                    <fieldset>
+                      <legend>Brand</legend>
+                      <select
+                        aria-label="Filter by brand"
+                        className="select"
+                        value={selectedBrandId ?? ''}
+                        onChange={(e) =>
+                          updateParam((next) => {
+                            if (e.target.value) next.set('brandId', e.target.value)
+                            else next.delete('brandId')
+                          })
+                        }
+                      >
+                        <option value="">All brands</option>
+                        {brands.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.modelCount})
+                          </option>
+                        ))}
+                      </select>
+                    </fieldset>
+                  )}
 
                   <fieldset>
                     <legend>Price per day, lei</legend>
@@ -249,99 +313,93 @@ export function CatalogPage() {
                       <input
                         className="input"
                         type="number"
-                        value={minPriceRaw}
+                        min={0}
+                        placeholder="Min"
                         aria-label="Lowest price per day"
-                        onChange={(e) => updateParams((n) => n.set('min', e.target.value))}
+                        value={minPrice}
+                        onChange={(e) =>
+                          updateParam((next) => {
+                            if (e.target.value) next.set('minPrice', e.target.value)
+                            else next.delete('minPrice')
+                          })
+                        }
                       />
                       <span>to</span>
                       <input
                         className="input"
                         type="number"
-                        value={maxPriceRaw}
+                        min={0}
+                        placeholder="Max"
                         aria-label="Highest price per day"
-                        onChange={(e) => updateParams((n) => n.set('max', e.target.value))}
+                        value={maxPrice}
+                        onChange={(e) =>
+                          updateParam((next) => {
+                            if (e.target.value) next.set('maxPrice', e.target.value)
+                            else next.delete('maxPrice')
+                          })
+                        }
                       />
                     </div>
                   </fieldset>
 
-                  <fieldset>
-                    <legend>Gearbox</legend>
-                    {GEARBOXES.map((gear) => (
-                      <label key={gear} className="check">
-                        <input
-                          type="radio"
-                          name="gear"
-                          checked={selectedGear === gear}
-                          onChange={() =>
-                            updateParams((n) => {
-                              if (gear === 'Any') n.delete('gear')
-                              else n.set('gear', gear)
-                            })
-                          }
-                        />{' '}
-                        {gear}
-                      </label>
-                    ))}
-                  </fieldset>
+                  {FEATURE_GROUPS.map(({ group, label }) => {
+                    const items = features.filter((f) => f.featureGroup === group)
+                    if (items.length === 0) return null
+                    const isExclusive = items[0]?.uniquePerCar ?? false
+                    const selectedInGroup = items.find((f) => selectedFeatureIds.includes(f.id))?.id ?? null
 
-                  <fieldset>
-                    <legend>Engine</legend>
-                    {ENGINES.map((engine) => (
-                      <label key={engine} className="check">
-                        <input
-                          type="radio"
-                          name="engine"
-                          checked={selectedEngine === engine}
-                          onChange={() =>
-                            updateParams((n) => {
-                              if (engine === 'Any') n.delete('engine')
-                              else n.set('engine', engine)
-                            })
-                          }
-                        />{' '}
-                        {engine}
-                      </label>
-                    ))}
-                  </fieldset>
-
-                  <fieldset>
-                    <legend>Comfort</legend>
-                    {COMFORT_FEATURES.map((feat) => (
-                      <label key={feat} className="check">
-                        <input
-                          type="checkbox"
-                          checked={selectedFeatures.includes(feat)}
-                          onChange={() => setMulti('feature', toggleValue(selectedFeatures, feat))}
-                        />{' '}
-                        {feat}
-                      </label>
-                    ))}
-                  </fieldset>
-
-                  <fieldset>
-                    <legend>Driver assistance</legend>
-                    {ASSIST_FEATURES.map((feat) => (
-                      <label key={feat} className="check">
-                        <input
-                          type="checkbox"
-                          checked={selectedFeatures.includes(feat)}
-                          onChange={() => setMulti('feature', toggleValue(selectedFeatures, feat))}
-                        />{' '}
-                        {feat}
-                      </label>
-                    ))}
-                  </fieldset>
+                    return (
+                      <fieldset key={group}>
+                        <legend>{label}</legend>
+                        {isExclusive ? (
+                          <>
+                            <label className="check">
+                              <input
+                                type="radio"
+                                name={`catalog-${group}`}
+                                checked={selectedInGroup === null}
+                                onChange={() => setExclusiveFeature(group, null)}
+                              />{' '}
+                              Any
+                            </label>
+                            {items.map((item) => (
+                              <label key={item.id} className="check">
+                                <input
+                                  type="radio"
+                                  name={`catalog-${group}`}
+                                  checked={selectedInGroup === item.id}
+                                  onChange={() => setExclusiveFeature(group, item.id)}
+                                />{' '}
+                                {item.name}
+                              </label>
+                            ))}
+                          </>
+                        ) : (
+                          items.map((item) => (
+                            <label key={item.id} className="check">
+                              <input
+                                type="checkbox"
+                                checked={selectedFeatureIds.includes(item.id)}
+                                onChange={() => toggleMultiFeature(item.id)}
+                              />{' '}
+                              {item.name}
+                            </label>
+                          ))
+                        )}
+                      </fieldset>
+                    )
+                  })}
 
                   <fieldset>
                     <legend>Availability</legend>
                     <label className="check">
                       <input
                         type="checkbox"
-                        checked={onlyFree}
+                        checked={onlyAvailable}
                         onChange={(e) =>
-                          updateParams((n) => {
-                            if (e.target.checked) n.set('free', '1')
-                            else n.delete('free')
+                          updateParam((next) => {
+                            if (e.target.checked) next.set('onlyAvailable', 'true')
+                            else next.delete('onlyAvailable')
                           })
                         }
                       />{' '}
@@ -349,7 +407,7 @@ export function CatalogPage() {
                     </label>
                   </fieldset>
 
-                  <button className="btn btn--block" type="button" onClick={clearAll}>
+                  <button className="btn btn--block" type="button" onClick={clearAllFilters}>
                     Clear all filters
                   </button>
                 </form>
@@ -361,107 +419,101 @@ export function CatalogPage() {
                 <input
                   className="input"
                   type="search"
-                  placeholder="Search by model, for example Duster"
+                  placeholder="Search by model, for example Duster or Logan"
                   aria-label="Search by model"
-                  value={search}
-                  onChange={(e) =>
-                    updateParams((n) => {
-                      const val = e.target.value
-                      if (val) n.set('q', val)
-                      else n.delete('q')
-                    })
-                  }
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
                 />
                 <select
                   className="select"
                   aria-label="Sort by"
                   value={sort}
                   onChange={(e) =>
-                    updateParams((n) => {
-                      n.set('sort', e.target.value)
+                    updateParam((next) => {
+                      next.set('sort', e.target.value)
                     })
                   }
                 >
-                  {SORT_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
+                  <option value="priceAsc">Price: low to high</option>
+                  <option value="priceDesc">Price: high to low</option>
+                  <option value="newest">Newest added</option>
+                  <option value="nameAsc">Name A to Z</option>
                 </select>
               </div>
 
-              <div className="applied">
-                <span className="muted">
-                  {filteredModels.length} of {MOCK_MODELS.length} models on this page
-                  {activePills.length > 0 || search.trim() ? ' match' : ''}
-                </span>
-                {activePills.map((pill) => (
-                  <button key={pill.id} type="button" className="pill" onClick={pill.remove}>
-                    {pill.label}
-                  </button>
-                ))}
-              </div>
-
-              {filteredModels.length === 0 ? (
-                <div className="slip slip--pad">
-                  <h3>No model matches these filters</h3>
-                  <p className="muted" style={{ margin: '6px 0 14px' }}>
-                    Try fewer features or a wider price range.
-                  </p>
-                  <button type="button" className="btn" onClick={clearAll}>
-                    Clear all filters
-                  </button>
-                </div>
-              ) : (
-                <div className="grid">
-                  {filteredModels.map((model) => {
-                    const isOut = model.freeCount <= 0
-                    return (
-                      <Link key={model.slug} className={`model ${isOut ? 'is-out' : ''}`.trim()} to={`/models/${model.slug}`}>
-                        <div className="model__img" style={model.image ? undefined : { color: model.silhouetteColor }}>
-                          {model.image ? (
-                            <img src={model.image} alt={model.name} />
-                          ) : (
-                            <CarSilhouette shape={model.silhouette} />
-                          )}
-                        </div>
-                        <div className="model__body">
-                          <h3>{model.name}</h3>
-                          <span className="muted">
-                            {model.year}, {model.seats} seats, {model.type.toLowerCase()}
-                          </span>
-                          <span className="muted">
-                            <span className="stars" aria-hidden="true">
-                              ★
-                            </span>{' '}
-                            {model.rating.toFixed(1)} from {model.reviewCount} reviews
-                          </span>
-                          <p className="model__price">
-                            from <b>{model.basePricePerDay}</b> lei a day
-                          </p>
-                          <p className="model__free">
-                            <KeyDots filled={model.freeCount} total={model.totalCount} />{' '}
-                            {isOut
-                              ? `None free until ${model.unavailableUntil ?? 'later'}`
-                              : `${model.freeCount} of ${model.totalCount} cars free`}
-                          </p>
-                        </div>
-                      </Link>
-                    )
-                  })}
+              {selectedFeatureObjects.length > 0 && (
+                <div className="applied">
+                  <span className="muted">Active features:</span>
+                  {selectedFeatureObjects.map((feat) => (
+                    <button
+                      key={feat.id}
+                      type="button"
+                      className="pill"
+                      onClick={() => toggleMultiFeature(feat.id)}
+                    >
+                      {feat.name}
+                    </button>
+                  ))}
                 </div>
               )}
 
-              <nav className="pager" aria-label="Pages">
-                <span className="muted">Page 1 of 1</span>
-                <ol>
-                  <li>
-                    <span className="here" aria-current="page">
-                      1
-                    </span>
-                  </li>
-                </ol>
-              </nav>
+              {loadState.status === 'loading' && <Spinner label="Loading car models" />}
+              {loadState.status === 'error' && <Alert>{loadState.message}</Alert>}
+
+              {loadState.status === 'ready' && loadState.data.items.length === 0 && (
+                <div className="slip slip--pad">
+                  <h2>No matching cars found</h2>
+                  <p className="muted" style={{ marginTop: 8 }}>
+                    {search
+                      ? `No car models matched “${search}” with the current filters.`
+                      : 'No car models match the selected filters.'}
+                  </p>
+                  {hasFilters && (
+                    <button className="btn btn--primary" type="button" onClick={clearAllFilters}>
+                      Reset search &amp; filters
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {loadState.status === 'ready' && loadState.data.items.length > 0 && (
+                <>
+                  <div className="grid">
+                    {loadState.data.items.map((model) => (
+                      <ModelCard key={model.id} model={model} startDate={startDate} endDate={endDate} />
+                    ))}
+                  </div>
+
+                  {loadState.data.totalPages > 1 && (
+                    <nav className="pager" aria-label="Pages">
+                      <span className="muted">
+                        Page {loadState.data.page} of {loadState.data.totalPages}
+                      </span>
+                      <ol>
+                        <li>
+                          <button type="button" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
+                            ← Previous
+                          </button>
+                        </li>
+                        <li>
+                          <span className="here" aria-current="page">
+                            {loadState.data.page}
+                          </span>
+                        </li>
+                        <li>
+                          <button
+                            type="button"
+                            disabled={page >= loadState.data.totalPages}
+                            onClick={() => goToPage(page + 1)}
+                          >
+                            Next →
+                          </button>
+                        </li>
+                      </ol>
+                    </nav>
+                  )}
+                </>
+              )}
             </section>
           </div>
         </div>

@@ -1,59 +1,179 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
-import { CarSilhouette } from '../../../components/CarSilhouette'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { Alert } from '../../../components/Alert'
 import { KeyDots } from '../../../components/KeyDots'
 import { KeyTag } from '../../../components/KeyTag'
-import {
-  computeRentalDays,
-  findModelBySlug,
-  formatDays,
-  formatShortDateTime,
-  getCarsForModel,
-  plateToParam,
-} from '../../../data/mockData'
-import { useMockStore } from '../../../lib/useMockStore'
+import { Spinner } from '../../../components/Spinner'
+import { ApiError } from '../../../lib/http'
+import { catalogApi } from '../../catalog/api/catalogApi'
+import type { CarModelDetail, CarSummary, FeatureDefinition } from '../../catalog/types'
+import { calculateRentalDays, carryDateQuery, localInputToIsoUtc, parseFeatureIdList } from '../../catalog/utils/dates'
+import { FeatureFilterSidebar } from '../components/FeatureFilterSidebar'
+
+type ModelState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; model: CarModelDetail; definitions: FeatureDefinition[] }
+
+type CarsState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; cars: CarSummary[] }
 
 export function ModelPage() {
-  const { slug } = useParams()
-  const { dates } = useMockStore()
-  const model = findModelBySlug(slug)
-  const fleetCars = getCarsForModel(model)
-  const gallery = model.gallery ?? []
+  const { id } = useParams<{ id: string }>()
+  const modelId = Number(id)
+  const [params, setParams] = useSearchParams()
 
-  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0)
-  const [onlyFree, setOnlyFree] = useState(false)
+  const startDate = params.get('startDate') ?? ''
+  const endDate = params.get('endDate') ?? ''
+  const selectedFeatureIds = useMemo(() => parseFeatureIdList(params.get('featureIds')), [params])
 
-  const dayCount = Math.max(1, computeRentalDays(dates.from, dates.to))
-  const freeCars = fleetCars.filter((c) => c.freeForDefaultDates)
-  const shownCars = onlyFree ? freeCars : fleetCars
-  const activePhoto = gallery[selectedPhotoIdx] ?? gallery[0]
+  const [loadedModel, setLoadedModel] = useState<{ key: string; state: Exclude<ModelState, { status: 'loading' }> } | null>(null)
+  const [loadedCars, setLoadedCars] = useState<{ key: string; state: Exclude<CarsState, { status: 'loading' }> } | null>(null)
+  const [imageSelection, setImageSelection] = useState<{ modelKey: string; index: number }>({ modelKey: '', index: 0 })
+
+  const validModelId = Number.isInteger(modelId) && modelId > 0
+  const dateRangeValid = !startDate || !endDate || startDate < endDate
+  const isoStart = dateRangeValid && startDate && endDate ? localInputToIsoUtc(startDate) : undefined
+  const isoEnd = dateRangeValid && startDate && endDate ? localInputToIsoUtc(endDate) : undefined
+
+  const modelKey = `${modelId}|${isoStart ?? ''}|${isoEnd ?? ''}`
+  const carsKey = `${modelId}|${selectedFeatureIds.join(',')}|${isoStart ?? ''}|${isoEnd ?? ''}`
+
+  useEffect(() => {
+    if (!validModelId || !dateRangeValid) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    Promise.all([
+      catalogApi.getModel(modelId, { startDate: isoStart, endDate: isoEnd }, controller.signal),
+      catalogApi.listFeatureDefinitions(controller.signal),
+    ])
+      .then(([modelData, featureDefs]) => {
+        setLoadedModel({ key: modelKey, state: { status: 'ready', model: modelData, definitions: featureDefs } })
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        const message = err instanceof ApiError ? err.message : 'Failed to load model details.'
+        setLoadedModel({ key: modelKey, state: { status: 'error', message } })
+      })
+
+    return () => controller.abort()
+  }, [modelId, validModelId, isoStart, isoEnd, dateRangeValid, modelKey])
+
+  useEffect(() => {
+    if (!validModelId || !dateRangeValid) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    catalogApi
+      .listCars(
+        {
+          carModelId: modelId,
+          featureIds: selectedFeatureIds,
+          startDate: isoStart,
+          endDate: isoEnd,
+        },
+        controller.signal,
+      )
+      .then((carList) => setLoadedCars({ key: carsKey, state: { status: 'ready', cars: carList } }))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        const message = err instanceof ApiError ? err.message : 'Failed to filter cars.'
+        setLoadedCars({ key: carsKey, state: { status: 'error', message } })
+      })
+
+    return () => controller.abort()
+  }, [modelId, validModelId, selectedFeatureIds, isoStart, isoEnd, dateRangeValid, carsKey])
+
+  const modelState: ModelState = !validModelId
+    ? { status: 'error', message: 'Invalid model identifier.' }
+    : !dateRangeValid
+      ? { status: 'error', message: 'Return date must be after pick-up date.' }
+      : loadedModel?.key === modelKey
+        ? loadedModel.state
+        : { status: 'loading' }
+
+  const carsState: CarsState = !validModelId || !dateRangeValid
+    ? { status: 'error', message: 'Cannot load cars for invalid parameters.' }
+    : loadedCars?.key === carsKey
+      ? loadedCars.state
+      : { status: 'loading' }
+
+  function updateFeatureFilter(nextIds: number[]) {
+    const next = new URLSearchParams(params)
+    if (nextIds.length > 0) next.set('featureIds', nextIds.join(','))
+    else next.delete('featureIds')
+    setParams(next, { replace: true })
+  }
+
+  function updateDate(key: 'startDate' | 'endDate', value: string) {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+
+  if (modelState.status === 'loading') {
+    return (
+      <div className="page">
+        <Spinner label="Loading model details" />
+      </div>
+    )
+  }
+
+  if (modelState.status === 'error') {
+    return (
+      <div className="page">
+        <div className="wrap" style={{ maxWidth: 640 }}>
+          <Alert>{modelState.message}</Alert>
+          <Link to="/catalog" className="btn">
+            ← Back to catalog
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const { model, definitions } = modelState
+  const activeImageIdx = imageSelection.modelKey === modelKey ? imageSelection.index : 0
+  const activeImage = model.images[activeImageIdx] ?? model.images[0]
+  const availableDefinitionIds = new Set(model.availableFeatures.map((f) => f.featureDefinitionId))
+  const rentalDays = startDate && endDate ? calculateRentalDays(startDate, endDate) : 0
+  const dateQuery = carryDateQuery(startDate, endDate)
 
   return (
     <div className="page" style={{ paddingBottom: 0 }}>
       <div className="wrap">
         <p className="crumbs">
-          <Link to="/catalog">Cars</Link> / {model.name}
+          <Link to={`/catalog${dateQuery}`}>Cars</Link> /{' '}
+          <Link to={`/brands/${model.brandId}${dateQuery}`}>{model.brandName}</Link> / {model.name}
         </p>
 
         <div className="car" style={{ marginTop: 0 }}>
           <div>
-            <div className="slip photo" style={activePhoto ? undefined : { color: model.silhouetteColor }}>
-              {activePhoto ? (
-                <img src={activePhoto.src} alt={activePhoto.alt} />
+            <div className="slip photo">
+              {activeImage ? (
+                <img src={activeImage.imageUrl} alt={`${model.brandName} ${model.name}`} />
               ) : (
-                <CarSilhouette shape={model.silhouette} />
+                <span className="muted">No image</span>
               )}
             </div>
-            {gallery.length > 1 && (
+            {model.images.length > 1 && (
               <div className="thumbs">
-                {gallery.map((photo, idx) => (
+                {model.images.map((img, index) => (
                   <button
-                    key={photo.src}
+                    key={img.id}
                     type="button"
-                    aria-pressed={idx === selectedPhotoIdx}
-                    onClick={() => setSelectedPhotoIdx(idx)}
+                    aria-pressed={index === activeImageIdx}
+                    onClick={() => setImageSelection({ modelKey, index })}
                   >
-                    <img src={photo.src} alt={photo.alt} />
+                    <img src={img.imageUrl} alt={`${model.name} view ${index + 1}`} />
                   </button>
                 ))}
               </div>
@@ -62,133 +182,171 @@ export function ModelPage() {
 
           <div>
             <h1>
-              {model.name} {model.year}
+              {model.brandName} {model.name} {model.modelYear}
             </h1>
             <p className="muted" style={{ marginTop: 8 }}>
-              {model.type}, {model.seats} seats.{' '}
-              <span className="stars" aria-hidden="true">
-                ★
-              </span>{' '}
-              {model.rating.toFixed(1)} from {model.reviewCount} reviews.
+              {model.seats} seats.
+              {model.averageRating !== null && (
+                <>
+                  {' '}
+                  <span className="stars" aria-hidden="true">
+                    ★
+                  </span>{' '}
+                  {model.averageRating.toFixed(1)} from {model.reviewCount} reviews.
+                </>
+              )}
             </p>
-            <p className="lede" style={{ marginTop: 14 }}>
-              {model.description}
-            </p>
+            {model.description && (
+              <p className="lede" style={{ marginTop: 14 }}>
+                {model.description}
+              </p>
+            )}
             <p style={{ marginTop: 18 }}>
-              from{' '}
-              <b className="num" style={{ fontSize: '2.25rem', fontWeight: 800 }}>
-                {model.basePricePerDay}
-              </b>{' '}
+              from <b className="num" style={{ fontSize: '2.25rem', fontWeight: 800 }}>{Math.round(model.basePricePerDay)}</b>{' '}
               lei a day, depending on the car you pick.
             </p>
 
             <div className="slip slip--pad" style={{ marginTop: 18 }}>
-              <div className="field-read">
-                <small>Your dates</small>
-                <b>
-                  {formatShortDateTime(dates.from)} to {formatShortDateTime(dates.to)} ({formatDays(dayCount)})
-                </b>
+              <div className="cols2">
+                <div className="field">
+                  <label htmlFor="model-from">Pick-up</label>
+                  <input
+                    id="model-from"
+                    type="datetime-local"
+                    className="input"
+                    value={startDate}
+                    onChange={(e) => updateDate('startDate', e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="model-to">Return</label>
+                  <input
+                    id="model-to"
+                    type="datetime-local"
+                    className="input"
+                    value={endDate}
+                    onChange={(e) => updateDate('endDate', e.target.value)}
+                  />
+                </div>
               </div>
-              <p style={{ margin: '12px 0 0' }}>
-                <KeyDots filled={freeCars.length} total={fleetCars.length} /> {freeCars.length} of {fleetCars.length}{' '}
-                {model.name.split(' ').at(-1)}s are free for these dates.
-              </p>
-              <p style={{ margin: '14px 0 0' }}>
-                <a className="btn btn--primary" href="#board-title">
-                  Pick a {model.name.split(' ').at(-1)} below
-                </a>
+              <p style={{ margin: '6px 0 0' }}>
+                <KeyDots filled={model.availableCarCount} total={model.totalCarCount} /> {model.availableCarCount} of{' '}
+                {model.totalCarCount} cars free
+                {rentalDays > 0 ? ` for ${rentalDays} ${rentalDays === 1 ? 'day' : 'days'}.` : '.'}
               </p>
             </div>
           </div>
         </div>
-      </div>
 
-      <section className="board" aria-labelledby="board-title">
-        <div className="wrap">
-          <div className="row row--between">
-            <h2 id="board-title">
-              {fleetCars.length} {model.name.split(' ').at(-1)}
-              {fleetCars.length === 1 ? '' : 's'} on the board
-            </h2>
-            <label className="check" style={{ color: '#fff' }}>
-              <input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} /> Hide the ones
-              that are out
-            </label>
-          </div>
-          <p>Each key is one car. Prices differ because each car is fitted differently.</p>
-          <div className="board__hooks">
-            {shownCars.map((car) =>
-              car.freeForDefaultDates ? (
-                <Link key={car.plate} className="hook" to={`/cars/${plateToParam(car.plate)}`}>
-                  <KeyTag label={car.plate} />
-                  <small>
-                    {car.engine}, {car.transmission.toLowerCase()}
-                    <br />
-                    {car.features.slice(2).join(', ') || 'Standard trim'}
-                  </small>
-                  <b className="num">{car.dailyRate} lei a day</b>
-                  <em>Free for your dates</em>
-                </Link>
-              ) : (
-                <Link key={car.plate} className="hook is-out" to={`/cars/${plateToParam(car.plate)}`}>
-                  <KeyTag label={car.plate} out />
-                  <small>
-                    {car.engine}, {car.transmission.toLowerCase()}
-                    <br />
-                    {car.features.slice(2).join(', ') || 'Standard trim'}
-                  </small>
-                  <b className="num">{car.dailyRate} lei a day</b>
-                  <em>{car.unavailableReason ?? 'Unavailable for these dates'}</em>
-                </Link>
-              ),
-            )}
-          </div>
-        </div>
-      </section>
+        <section className="band">
+          <h2>Filter {model.name} cars by equipment</h2>
+          <div className="catalog" style={{ marginTop: 14 }}>
+            <FeatureFilterSidebar
+              definitions={definitions}
+              selectedIds={selectedFeatureIds}
+              availableDefinitionIds={availableDefinitionIds}
+              onChange={updateFeatureFilter}
+            />
 
-      <div className="wrap" style={{ paddingBottom: 72 }}>
-        <section className="band" style={{ maxWidth: 720 }}>
-          <h2>What can be fitted to a {model.name.split(' ').at(-1)}</h2>
-          <div className="slip slip--pad">
-            <table className="fitted">
-              <tbody>
-                {model.fittedOptions.map((opt, idx) => (
-                  <tr key={`${opt.name}-${idx}`}>
-                    <th>{opt.group}</th>
-                    <td>{opt.name}</td>
-                    <td className="num">{opt.priceText}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="fine">Equipment is fixed per car. You choose a car that already has what you want.</p>
-        </section>
-
-        <section className="band" style={{ maxWidth: 720 }}>
-          <h2>What renters say about the {model.name.split(' ').at(-1)}</h2>
-          <div className="slip slip--pad">
-            {model.reviews.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>
-                No reviews yet for this model.
-              </p>
-            ) : (
-              model.reviews.map((rev) => (
-                <div key={rev.id} className="review">
-                  <p style={{ marginBottom: 4 }}>
-                    <span className="stars" aria-label={`${rev.stars} out of 5`}>
-                      {'★'.repeat(rev.stars)}
-                      {'☆'.repeat(5 - rev.stars)}
-                    </span>{' '}
-                    <b>{rev.author}</b> <span className="muted">{rev.context}</span>
-                  </p>
-                  <p style={{ margin: 0 }}>{rev.comment}</p>
+            <div>
+              {carsState.status === 'loading' && <Spinner label="Filtering cars" />}
+              {carsState.status === 'error' && <Alert>{carsState.message}</Alert>}
+              {carsState.status === 'ready' && carsState.cars.length === 0 && (
+                <div className="slip slip--pad">
+                  <p>No {model.name} units match those equipment filters.</p>
+                  <button type="button" className="btn" onClick={() => updateFeatureFilter([])}>
+                    Reset equipment filters
+                  </button>
                 </div>
-              ))
-            )}
+              )}
+              {carsState.status === 'ready' && carsState.cars.length > 0 && (
+                <div className="stack">
+                  {carsState.cars.map((car) => (
+                    <div key={car.id} className="slip slip--pad row row--between">
+                      <div>
+                        <div className="row" style={{ gap: 12 }}>
+                          <KeyTag label={car.licensePlate} out={!car.isAvailable} />
+                          <span className={`stamp ${car.isAvailable ? 'stamp--ok' : 'stamp--no'}`}>
+                            {car.isAvailable ? 'Free for your dates' : 'Unavailable for dates'}
+                          </span>
+                        </div>
+                        <p className="muted" style={{ marginTop: 10, marginBottom: 0 }}>
+                          {car.features
+                            .map((f) => `${f.name}${f.extraPricePerDay > 0 ? ` (+${f.extraPricePerDay} lei)` : ''}`)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <div className="row" style={{ gap: 16 }}>
+                        <b className="num" style={{ fontSize: '1.375rem' }}>
+                          {Math.round(car.dailyRate)} lei / day
+                        </b>
+                        {car.isAvailable ? (
+                          <Link className="btn btn--primary" to={`/cars/${car.id}${dateQuery}`}>
+                            Select car
+                          </Link>
+                        ) : (
+                          <button type="button" className="btn" disabled>
+                            Unavailable
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>
+
+      {carsState.status === 'ready' && carsState.cars.length > 0 && (
+        <section className="board" aria-labelledby="board-title">
+          <div className="wrap">
+            <h2 id="board-title">
+              {carsState.cars.length} {model.name} {carsState.cars.length === 1 ? 'car' : 'cars'} on the board
+            </h2>
+            <p>Each key is one car. Prices differ because each car is fitted differently.</p>
+            <div className="board__hooks">
+              {carsState.cars.map((car) => (
+                <Link
+                  key={car.id}
+                  className={`hook ${car.isAvailable ? '' : 'is-out'}`.trim()}
+                  to={`/cars/${car.id}${dateQuery}`}
+                >
+                  <KeyTag label={car.licensePlate} out={!car.isAvailable} />
+                  <small>{car.features.map((f) => f.name).join(', ')}</small>
+                  <b className="num">{Math.round(car.dailyRate)} lei a day</b>
+                  <em>{car.isAvailable ? 'Free for your dates' : 'Unavailable for dates'}</em>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {model.availableFeatures.length > 0 && (
+        <div className="wrap" style={{ paddingBottom: 72 }}>
+          <section className="band" style={{ maxWidth: 720 }}>
+            <h2>What can be fitted to a {model.name}</h2>
+            <div className="slip slip--pad">
+              <table className="fitted">
+                <tbody>
+                  {model.availableFeatures.map((feat) => (
+                    <tr key={feat.carFeatureId}>
+                      <th>{feat.featureGroup}</th>
+                      <td>{feat.name}</td>
+                      <td className="num">
+                        {feat.extraPricePerDay === 0 ? 'included' : `+ ${feat.extraPricePerDay} lei a day`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="fine">Equipment is fixed per car. You choose a car that already has what you want.</p>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

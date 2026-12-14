@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 300" role="img" aria-label="blue estate front view">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6f4ef"/>
+      <stop offset="100%" stop-color="#e8e3d8"/>
+    </linearGradient>
+    <linearGradient id="paint" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2c5282"/>
+      <stop offset="100%" stop-color="#1a365d"/>
+    </linearGradient>
+  </defs>
+  <rect width="650" height="300" fill="url(#bg)"/>
+  <ellipse cx="325" cy="244" rx="250" ry="20" fill="#14181f" opacity="0.16"/>
+  <path d="M66 214 C64 174 80 150 118 138 L172 86 C204 68 252 62 325 62 C398 62 448 70 480 90 L534 138 C570 148 586 174 582 214 Z" fill="url(#paint)"/>
+                         <path d="M186 90 C212 74 256 72 325 72 C394 72 438 76 464 92 L498 132 L156 132 Z" fill="#1e293b" opacity="0.88"/>
+                         <rect x="230" y="166" width="190" height="28" rx="9" fill="#111827" opacity="0.85"/>
+                         <rect x="90" y="150" width="68" height="19" rx="6" fill="#fef3c7"/>
+                         <rect x="492" y="150" width="68" height="19" rx="6" fill="#fef3c7"/>
+  <rect x="86" y="198" width="54" height="44" rx="12" fill="#111827"/><rect x="510" y="198" width="54" height="44" rx="12" fill="#111827"/>
+</svg>
