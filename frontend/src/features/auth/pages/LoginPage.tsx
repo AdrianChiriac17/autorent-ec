@@ -37,18 +37,15 @@ export function LoginPage() {
 
   return (
     <AuthCard
-      title="Welcome back"
-      subtitle="Log in to manage your rentals."
+      title="Log in"
+      subtitle="Your cart and saved cars are waiting."
       footer={
         <>
-          New to AutoRent?{' '}
-          <Link to="/register" className="font-semibold text-ink underline underline-offset-4">
-            Create an account
-          </Link>
+          New here? <Link to="/register">Create an account</Link>
         </>
       }
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate>
         {error && <Alert>{error.message}</Alert>}
         <TextField
           label="Email"
@@ -68,7 +65,7 @@ export function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           error={error?.fieldErrors.password?.[0]}
         />
-        <Button type="submit" busy={submitting} className="w-full">
+        <Button type="submit" busy={submitting} block>
           Log in
         </Button>
       </form>

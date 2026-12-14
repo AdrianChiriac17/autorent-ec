@@ -1,11 +1,12 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
+import { KeyDots } from '../components/KeyDots'
 import { useAuth } from '../features/auth/hooks/useAuth'
-
-const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-white/10 text-white' : 'text-white/70 hover:text-white'}`
+import { useMockStore } from '../lib/useMockStore'
+import { SiteFooter } from './SiteFooter'
 
 export function AppLayout() {
   const { state, logout } = useAuth()
+  const { cartItems } = useMockStore()
   const navigate = useNavigate()
 
   async function handleLogout() {
@@ -15,44 +16,55 @@ export function AppLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="bg-ink text-white">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-          <Link to="/" className="flex items-center gap-2 font-display text-lg font-bold tracking-tight">
-            <img src="/favicon.svg" alt="" className="size-7" />
-            AutoRent<span className="text-accent">Craiova</span>
+      <header className="top">
+        <div className="wrap top__row">
+          <Link to="/" className="brand">
+            AutoRent <span>Craiova</span>
           </Link>
-          <nav aria-label="Main" className="flex items-center gap-1">
-            {state.status === 'authenticated' && state.user.isAdmin && (
-              <NavLink to="/admin/users" className={navLinkClass}>
-                Users
-              </NavLink>
-            )}
+          <nav aria-label="Main" className="nav">
+            <NavLink to="/catalog">Cars</NavLink>
+            <NavLink to="/saved">Saved cars</NavLink>
+            <NavLink to="/rentals">My rentals</NavLink>
+            {state.status === 'authenticated' && state.user.isAdmin && <NavLink to="/admin">Admin</NavLink>}
+          </nav>
+          <div className="top__user">
             {state.status === 'authenticated' ? (
               <>
-                <span className="hidden px-2 text-sm text-white/70 sm:inline">{state.user.fullName}</span>
-                <button type="button" onClick={handleLogout} className="rounded-lg px-3 py-2 text-sm font-medium text-white/70 hover:text-white">
+                <Link to="/account" className="top__account">
+                  {state.user.fullName}
+                </Link>
+                <Link className="cartlink" to="/cart">
+                  Cart <KeyDots filled={cartItems.length} total={3} />
+                  <span className="visually-hidden">{cartItems.length} of 3 cars</span>
+                </Link>
+                <button type="button" onClick={handleLogout} className="btn btn--quiet">
                   Log out
                 </button>
               </>
             ) : state.status === 'anonymous' ? (
               <>
-                <NavLink to="/login" className={navLinkClass}>
-                  Log in
-                </NavLink>
-                <Link to="/register" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-ink hover:bg-accent-strong">
-                  Sign up
+                <Link to="/login">Log in</Link>
+                <Link to="/register" className="btn">
+                  Create account
+                </Link>
+                <Link className="cartlink" to="/cart">
+                  Cart <KeyDots filled={cartItems.length} total={3} />
+                  <span className="visually-hidden">{cartItems.length} of 3 cars</span>
                 </Link>
               </>
-            ) : null}
-          </nav>
+            ) : (
+              <Link className="cartlink" to="/cart">
+                Cart <KeyDots filled={cartItems.length} total={3} />
+                <span className="visually-hidden">{cartItems.length} of 3 cars</span>
+              </Link>
+            )}
+          </div>
         </div>
       </header>
       <main className="flex-1">
         <Outlet />
       </main>
-      <footer className="border-t border-line px-4 py-6 text-center text-xs text-muted">
-        AutoRent Craiova · E-Commerce course project
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

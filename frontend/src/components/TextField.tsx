@@ -11,27 +11,21 @@ export function TextField({ label, error, hint, className = '', ...rest }: Props
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined
 
   return (
-    <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
-        {label}
-      </label>
+    <div className={`field ${className}`.trim()}>
+      <label htmlFor={id}>{label}</label>
       <input
         {...rest}
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={`block min-h-11 w-full rounded-lg border bg-white px-3 text-base outline-none transition-colors focus:border-ink ${
-          error ? 'border-danger' : 'border-line'
-        }`}
+        className={`input ${error ? 'input--error' : ''}`.trim()}
       />
       {error ? (
-        <p id={`${id}-error`} className="mt-1.5 text-sm text-danger">
+        <small id={`${id}-error`} className="field__err">
           {error}
-        </p>
+        </small>
       ) : hint ? (
-        <p id={`${id}-hint`} className="mt-1.5 text-sm text-muted">
-          {hint}
-        </p>
+        <small id={`${id}-hint`}>{hint}</small>
       ) : null}
     </div>
   )
