@@ -80,4 +80,27 @@ public sealed class DatabaseSchemaTests(ApiFixture api)
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
+
+    [Fact]
+    public async Task A_model_can_have_at_most_one_primary_image_but_multiple_secondary_images()
+    {
+        await using var db = await api.CreateDbContextAsync();
+        var model = await db.CarModels.AsNoTracking().FirstAsync();
+
+        db.CarModelImages.AddRange(
+            new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/primary-1.png", SortOrder = 1, IsPrimary = true },
+            new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/secondary-1.png", SortOrder = 2, IsPrimary = false },
+            new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/secondary-2.png", SortOrder = 3, IsPrimary = false });
+        await db.SaveChangesAsync();
+
+        db.CarModelImages.Add(new CarModelImage
+        {
+            CarModelId = model.Id,
+            ImageUrl = "/img/primary-2.png",
+            SortOrder = 4,
+            IsPrimary = true,
+        });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
 }

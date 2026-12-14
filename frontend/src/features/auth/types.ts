@@ -29,6 +29,18 @@ export type RegisterRequest = {
   phone?: string
 }
 
+export type UpdateProfileRequest = {
+  fullName: string
+  phone?: string | null
+  addressLine?: string | null
+  city?: string | null
+  county?: string | null
+  postalCode?: string | null
+  country?: string | null
+  currentPassword?: string
+  newPassword?: string
+}
+
 export type AuthState =
   | { status: 'loading' }
   | { status: 'anonymous' }

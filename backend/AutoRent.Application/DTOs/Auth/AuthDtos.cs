@@ -26,3 +26,14 @@ public sealed record UserProfileDto(
     string? County,
     string? PostalCode,
     string? Country);
+
+public sealed record UpdateProfileRequest(
+    [Required, MinLength(2), MaxLength(150), Display(Name = "Full name")] string FullName,
+    [Phone, MaxLength(30), Display(Name = "Phone")] string? Phone,
+    [MaxLength(500), Display(Name = "Address line")] string? AddressLine,
+    [MaxLength(100), Display(Name = "City")] string? City,
+    [MaxLength(100), Display(Name = "County")] string? County,
+    [MaxLength(20), Display(Name = "Postal code")] string? PostalCode,
+    [MaxLength(100), Display(Name = "Country")] string? Country,
+    [MaxLength(72), Display(Name = "Current password")] string? CurrentPassword = null,
+    [MinLength(8), MaxLength(72), Display(Name = "New password")] string? NewPassword = null);

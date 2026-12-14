@@ -16,6 +16,7 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `POST` | `/auth/login` | Public, rate-limited | `200` `AuthResponse` | Log in with email and password. |
 | `POST` | `/auth/logout` | Active user | `204` | Ends the session on the client. Tokens are stateless, so the client must discard the token; it stays valid until it expires. |
 | `GET` | `/auth/me` | Active user | `200` `UserProfile` | The current user's profile. |
+| `PUT` | `/users/me` | Active user | `200` `UserProfile` | Update the current user's name, phone, embedded address, and optionally password. |
 | `GET` | `/admin/users?page=1&pageSize=20&search=` | Admin | `200` `PagedResult<AdminUser>` | List users, optionally filtered by name or email. `pageSize` is at most 100. |
 | `PATCH` | `/admin/users/{id}` | Admin | `200` `AdminUser` | Body `{ "isAdmin"?: bool, "isAccountActive"?: bool }`. An admin cannot demote or suspend themselves. |
 | `GET` | `/cart` | Active user | `200` `Cart` | Persistent cart with server-recalculated totals, availability flags, and active `availableExtraOptions`. |
@@ -52,6 +53,8 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 
 Register request: `email` (required, valid, ≤ 256), `password` (8–72 characters), `fullName` (2–150), `phone` (optional).
 
+Update profile request (`PUT /users/me`): `fullName` (required, 2–150), `phone` (optional, ≤ 30), `addressLine` (optional, ≤ 500), `city` (optional, ≤ 100), `county` (optional, ≤ 100), `postalCode` (optional, ≤ 20), `country` (optional, ≤ 100), plus optional `currentPassword` and `newPassword` (8–72 characters, both required if changing password).
+
 ## Errors
 
 Every failure is an RFC 9457 `application/problem+json` body with a stable `code` and a `traceId`:
@@ -70,6 +73,7 @@ Validation failures add `errors`, keyed by camelCase field name:
 |---|---|---|
 | 400 | `validation.failed` | Request body fails validation. |
 | 400 | `pagination.invalid` / `admin.empty_update` | Invalid paging values, or an empty PATCH body. |
+| 400 | `auth.current_password_required` / `auth.new_password_required` | Only one of `currentPassword` or `newPassword` was supplied on `PUT /users/me`. |
 | 400 | `dates.invalid_range` / `dates.in_past` / `cart.invalid_extra_option` / `orders.invalid_status` | Invalid rental dates, inactive extra option, or unknown status filter. |
 | 401 | `auth.unauthenticated` | Missing, malformed, expired or wrongly signed token. |
 | 401 | `auth.invalid_credentials` | Wrong email or password (the same message for both). |
@@ -78,6 +82,7 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` | Target resource does not exist. |
 | 409 | `auth.email_taken` | The email is already registered (case-insensitive). |
 | 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
+| 422 | `auth.current_password_invalid` | `currentPassword` on `PUT /users/me` did not match the stored password. |
 | 422 | `admin.self_lockout` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, empty cart at checkout, or non-cancellable order status). |
 | 429 | `auth.rate_limited` | Too many login/register attempts from one IP (default 10 per minute). |
 | 500 | `server.error` | Unexpected error. No internal details are returned. |

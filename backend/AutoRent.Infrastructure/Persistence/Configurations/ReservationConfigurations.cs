@@ -17,6 +17,9 @@ internal sealed class ReservationConfiguration : IEntityTypeConfiguration<Reserv
         b.HasIndex(x => x.OrderItemId).IsUnique();
         b.HasIndex(x => new { x.CarId, x.StartDate, x.EndDate });
         b.HasIndex(x => x.Status);
+        b.HasIndex(x => x.ExpiresAt)
+            .HasFilter("\"Status\" = 'PendingPayment'")
+            .HasDatabaseName("IX_Reservations_ExpiresAt_PendingPayment");
 
         b.HasOne(x => x.OrderItem).WithOne(x => x.Reservation)
             .HasForeignKey<Reservation>(x => x.OrderItemId).OnDelete(DeleteBehavior.Restrict);
@@ -47,6 +50,8 @@ internal sealed class ReviewConfiguration : IEntityTypeConfiguration<Review>
             t.HasCheckConstraint("CK_Reviews_Rating", "\"Rating\" BETWEEN 1 AND 5"));
         b.Property(x => x.Comment).HasColumnType("text");
         b.HasIndex(x => x.ReservationId).IsUnique();
+        b.HasIndex(x => new { x.CarModelId, x.IsHidden })
+            .HasDatabaseName("IX_Reviews_CarModelId_IsHidden");
 
         b.HasOne(x => x.User).WithMany(x => x.Reviews)
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);

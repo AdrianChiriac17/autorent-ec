@@ -93,6 +93,50 @@ public sealed class AuthService(
             ?? throw AppException.NotFound("user.not_found", "User not found.");
     }
 
+    public async Task<UserProfileDto> UpdateProfileAsync(long userId, UpdateProfileRequest request, CancellationToken ct)
+    {
+        var hasNewPassword = !string.IsNullOrEmpty(request.NewPassword);
+        var hasCurrentPassword = !string.IsNullOrEmpty(request.CurrentPassword);
+
+        if (hasNewPassword && !hasCurrentPassword)
+        {
+            throw AppException.Validation("auth.current_password_required", "Current password is required to set a new password.");
+        }
+
+        if (hasCurrentPassword && !hasNewPassword)
+        {
+            throw AppException.Validation("auth.new_password_required", "New password is required when changing your password.");
+        }
+
+        await using var db = await dbProvider.CreateDbContextAsync(ct);
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct)
+            ?? throw AppException.NotFound("user.not_found", "User not found.");
+
+        if (hasCurrentPassword && hasNewPassword)
+        {
+            if (!passwordHasher.Verify(request.CurrentPassword!, user.PasswordHash))
+            {
+                throw AppException.BusinessRule("auth.current_password_invalid", "Current password is incorrect.");
+            }
+
+            user.PasswordHash = passwordHasher.Hash(request.NewPassword!);
+        }
+
+        user.FullName = request.FullName.Trim();
+        user.Phone = TrimToNull(request.Phone);
+        user.AddressLine = TrimToNull(request.AddressLine);
+        user.City = TrimToNull(request.City);
+        user.County = TrimToNull(request.County);
+        user.PostalCode = TrimToNull(request.PostalCode);
+        user.Country = TrimToNull(request.Country);
+
+        await db.SaveChangesAsync(ct);
+        return ToProfile(user);
+    }
+
+    private static string? TrimToNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     private AuthResponse CreateAuthResponse(User user)
     {
         var token = tokenIssuer.Issue(user);
