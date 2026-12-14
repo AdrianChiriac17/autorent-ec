@@ -10,6 +10,8 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 
 ## Endpoints
 
+### Auth, Account, Cart, Checkout, Orders & Admin
+
 | Method | Route | Access | Success | Description |
 |---|---|---|---|---|
 | `POST` | `/auth/register` | Public, rate-limited | `201` `AuthResponse` | Create an account and log in. |
@@ -33,6 +35,19 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 
 "Active user" means a valid token whose account is not suspended (`IsAccountActive = true`).
 
+### Catalog & Fleet (Read-Only)
+
+| Method | Route | Access | Success | Description |
+|---|---|---|---|---|
+| `GET` | `/car-brands` | Public | `200` `CarBrandDto[]` | Active brands with active model counts. |
+| `GET` | `/car-models` | Public | `200` `PagedResult<CarModelSummaryDto>` | Paginated models (`pageSize` 1–24, default 12). Supports `search`, `brandId`, `minPrice`, `maxPrice`, `seats`, `startDate`, `endDate`, `onlyAvailable`, `featureIds` (comma-separated or repeated), and `sort` (`nameAsc`, `priceAsc`, `priceDesc`, `newest`). |
+| `GET` | `/car-models/{id}` | Public | `200` `CarModelDetailDto` | Model details, ordered `CarModelImages` (`SortOrder`, `IsPrimary`), model-priced `CarFeatures`, availability count for optional `[startDate, endDate)`, and review aggregates. |
+| `GET` | `/feature-definitions` | Public | `200` `FeatureDefinitionDto[]` | Global feature definitions grouped by `FeatureGroup` (`Engine`, `Transmission`, `Comfort`, `Assistance`) with `uniquePerCar` flags. |
+| `GET` | `/cars` | Public | `200` `CarSummaryDto[]` | Concrete cars filtered by optional `carModelId`, global `featureIds` (AND semantics; rejects >1 selection in a `uniquePerCar` group with `400`), optional `[startDate, endDate)` (returns `isAvailable` per car), and `onlyAvailable`. |
+| `GET` | `/cars/{id}` | Public | `200` `CarDetailDto` | Concrete car configuration, VIN, plate, ordered model gallery, calculated `dailyRate`, and availability for optional `[startDate, endDate)`. |
+| `GET` | `/cars/by-plate/{plate}` | Public | `200` `CarDetailDto` | Same as above, addressed by normalized license plate (e.g. `dj-02-arc` or `DJ-02-ARC`). |
+| `GET` | `/extra-options` | Public | `200` `ExtraOptionDto[]` | Active global rental add-ons (`Fixed` or `PerDay`). |
+
 ### Shapes
 
 ```jsonc
@@ -49,6 +64,15 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 
 // PagedResult<T>
 { "items": [T], "page": 1, "pageSize": 20, "totalCount": 3, "totalPages": 1 }
+
+// CarBrandDto
+{ "id": 1, "name": "Dacia", "modelCount": 6 }
+
+// FeatureDefinitionDto
+{ "id": 1, "name": "1.0 TCe 90 HP", "featureGroup": "Engine", "uniquePerCar": true }
+
+// ExtraOptionDto
+{ "id": 1, "name": "Child seat", "price": 15.00, "pricingType": "PerDay" }
 ```
 
 Register request: `email` (required, valid, ≤ 256), `password` (8–72 characters), `fullName` (2–150), `phone` (optional).
@@ -75,11 +99,14 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 400 | `pagination.invalid` / `admin.empty_update` | Invalid paging values, or an empty PATCH body. |
 | 400 | `auth.current_password_required` / `auth.new_password_required` | Only one of `currentPassword` or `newPassword` was supplied on `PUT /users/me`. |
 | 400 | `dates.invalid_range` / `dates.in_past` / `cart.invalid_extra_option` / `orders.invalid_status` | Invalid rental dates, inactive extra option, or unknown status filter. |
+| 400 | `price_range.invalid` / `sort.invalid` / `dates.invalid` | Invalid catalog price bounds, sort key, or `[startDate, endDate)` interval. |
+| 400 | `filter.invalid_features` / `filter.unknown_feature` / `filter.exclusive_group_conflict` | Malformed/unknown `featureIds`, or >1 feature selected from a `uniquePerCar = true` group (`Engine` / `Transmission`). |
 | 401 | `auth.unauthenticated` | Missing, malformed, expired or wrongly signed token. |
 | 401 | `auth.invalid_credentials` | Wrong email or password (the same message for both). |
 | 403 | `auth.account_suspended` | Correct credentials, but the account is suspended. |
 | 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` | Authenticated, but not allowed (suspended, not an admin, or not the resource owner). |
-| 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` | Target resource does not exist. |
+| 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` | Target auth, cart, checkout, or order resource does not exist. |
+| 404 | `car_model.not_found` / `car.not_found` | Requested car model or car does not exist (or is inactive). |
 | 409 | `auth.email_taken` | The email is already registered (case-insensitive). |
 | 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
 | 422 | `auth.current_password_invalid` | `currentPassword` on `PUT /users/me` did not match the stored password. |

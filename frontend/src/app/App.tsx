@@ -26,8 +26,9 @@ export function App() {
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />
         <Route path="catalog" element={<CatalogPage />} />
-        <Route path="models/:slug" element={<ModelPage />} />
-        <Route path="cars/:plate" element={<CarPage />} />
+        <Route path="brands/:brandId" element={<CatalogPage />} />
+        <Route path="models/:id" element={<ModelPage />} />
+        <Route path="cars/:id" element={<CarPage />} />
         <Route path="cart" element={<CartPage />} />
         <Route path="checkout" element={<CheckoutPage />} />
         <Route path="orders/placed" element={<OrderPlacedPage />} />

@@ -33,9 +33,25 @@ public sealed class DatabaseSchemaTests(ApiFixture api)
         await using var db = await api.CreateDbContextAsync();
 
         Assert.True(await db.Users.AnyAsync(u => u.Email == ApiClientExtensions.AdminEmail && u.IsAdmin));
-        Assert.Equal(5, await db.CarModels.CountAsync());
-        Assert.Equal(10, await db.Cars.CountAsync());
+        Assert.True(await db.CarBrands.CountAsync() >= 4);
+        Assert.True(await db.CarModels.CountAsync() >= 30);
+        Assert.True(await db.Cars.CountAsync() >= 60);
+        Assert.True(await db.ExtraOptions.CountAsync() >= 7);
         Assert.True(await db.PickupLocations.CountAsync() >= 2);
+
+        // Every seeded model has ordered gallery images with exactly one primary image at SortOrder 0.
+        var modelImageSummaries = await db.CarModels
+            .Select(m => new
+            {
+                Total = m.Images.Count,
+                Primary = m.Images.Count(i => i.IsPrimary && i.SortOrder == 0),
+            })
+            .ToListAsync();
+        Assert.All(modelImageSummaries, s =>
+        {
+            Assert.True(s.Total >= 2);
+            Assert.Equal(1, s.Primary);
+        });
 
         // Every installed feature belongs to the same model as the car it is installed on.
         Assert.False(await db.CarFeatureAssignments.AnyAsync(a => a.CarFeature.CarModelId != a.Car.CarModelId));
@@ -87,20 +103,29 @@ public sealed class DatabaseSchemaTests(ApiFixture api)
         await using var db = await api.CreateDbContextAsync();
         var model = await db.CarModels.AsNoTracking().FirstAsync();
 
-        db.CarModelImages.AddRange(
-            new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/primary-1.png", SortOrder = 1, IsPrimary = true },
-            new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/secondary-1.png", SortOrder = 2, IsPrimary = false },
-            new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/secondary-2.png", SortOrder = 3, IsPrimary = false });
+        var secondary1 = new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/secondary-test-1.png", SortOrder = 10, IsPrimary = false };
+        var secondary2 = new CarModelImage { CarModelId = model.Id, ImageUrl = "/img/secondary-test-2.png", SortOrder = 11, IsPrimary = false };
+        db.CarModelImages.AddRange(secondary1, secondary2);
         await db.SaveChangesAsync();
 
-        db.CarModelImages.Add(new CarModelImage
+        try
         {
-            CarModelId = model.Id,
-            ImageUrl = "/img/primary-2.png",
-            SortOrder = 4,
-            IsPrimary = true,
-        });
+            await using var secondContext = await api.CreateDbContextAsync();
+            secondContext.CarModelImages.Add(new CarModelImage
+            {
+                CarModelId = model.Id,
+                ImageUrl = "/img/primary-duplicate.png",
+                SortOrder = 12,
+                IsPrimary = true,
+            });
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateException>(() => secondContext.SaveChangesAsync());
+        }
+        finally
+        {
+            await db.CarModelImages
+                .Where(i => i.Id == secondary1.Id || i.Id == secondary2.Id)
+                .ExecuteDeleteAsync();
+        }
     }
 }

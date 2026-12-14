@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 300" role="img" aria-label="blue hatch side view">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6f4ef"/>
+      <stop offset="100%" stop-color="#e8e3d8"/>
+    </linearGradient>
+    <linearGradient id="paint" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2b6cb0"/>
+      <stop offset="100%" stop-color="#1a365d"/>
+    </linearGradient>
+  </defs>
+  <rect width="650" height="300" fill="url(#bg)"/>
+  <ellipse cx="325" cy="244" rx="250" ry="20" fill="#14181f" opacity="0.16"/>
+  <path d="M55 215 C55 182 70 165 105 158 L175 142 C215 100 258 84 328 84 L425 84 C472 84 510 105 548 148 L580 156 C598 162 606 178 606 215 Z" fill="url(#paint)"/>
+                         <path d="M190 144 C222 108 262 96 322 96 L328 144 Z M342 96 L418 96 C458 96 488 112 518 144 L342 144 Z" fill="#1e293b" opacity="0.88"/>
+  <circle cx="164" cy="216" r="42" fill="#111827"/><circle cx="164" cy="216" r="22" fill="#cbd5e1"/><circle cx="164" cy="216" r="8" fill="#475569"/>
+       <circle cx="496" cy="216" r="42" fill="#111827"/><circle cx="496" cy="216" r="22" fill="#cbd5e1"/><circle cx="496" cy="216" r="8" fill="#475569"/>
+</svg>

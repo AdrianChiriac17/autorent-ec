@@ -1,154 +1,201 @@
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { CarSilhouette } from '../../../components/CarSilhouette'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Alert } from '../../../components/Alert'
 import { KeyTag } from '../../../components/KeyTag'
-import {
-  computeRentalDays,
-  EXTRA_OPTIONS,
-  extraCost,
-  findFleetCarByParam,
-  findModelBySlug,
-  formatDays,
-  formatLei,
-  getCarsForModel,
-  plateToParam,
-  type ExtraOptionName,
-} from '../../../data/mockData'
+import { Spinner } from '../../../components/Spinner'
+import { ApiError } from '../../../lib/http'
 import { useMockStore } from '../../../lib/useMockStore'
+import { useAuth } from '../../auth/hooks/useAuth'
+import { useCart } from '../../cart/hooks/useCart'
+import { catalogApi } from '../../catalog/api/catalogApi'
+import type { CarDetail, CarSummary, ExtraOption } from '../../catalog/types'
+import {
+  calculateRentalDays,
+  carryDateQuery,
+  defaultRentalWindow,
+  localInputToIsoUtc,
+} from '../../catalog/utils/dates'
 
-const DEC_2026_DAYS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const
+type CarLoadState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; car: CarDetail; extras: ExtraOption[]; siblings: CarSummary[] }
 
 export function CarPage() {
-  const { plate: plateParam } = useParams()
+  const { id } = useParams<{ id: string }>()
+  const rawParam = (id ?? '').trim()
+  const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const { dates, addToCart, isSaved, toggleSavedCar } = useMockStore()
+  const location = useLocation()
+  const { state: auth } = useAuth()
+  const { addItem } = useCart()
+  const { isSaved, toggleSavedCar } = useMockStore()
 
-  const car = findFleetCarByParam(plateParam)
-  const model = findModelBySlug(car.modelSlug)
-  const siblingCars = getCarsForModel(model)
-  const gallery = model.gallery ?? []
+  const fallbackWindow = useState(defaultRentalWindow)[0]
+  const startDate = params.get('startDate') ?? fallbackWindow.startLocal
+  const endDate = params.get('endDate') ?? fallbackWindow.endLocal
 
-  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0)
-  const [from, setFrom] = useState(dates.from)
-  const [to, setTo] = useState(dates.to)
-  const [selectedExtras, setSelectedExtras] = useState<ExtraOptionName[]>(['Child seat', 'Additional driver'])
-  const [cartNotice, setCartNotice] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<{ key: string; state: Exclude<CarLoadState, { status: 'loading' }> } | null>(null)
+  const [selectedExtraIds, setSelectedExtraIds] = useState<number[]>([])
+  const [imageSelection, setImageSelection] = useState<{ carKey: string; index: number }>({ carKey: '', index: 0 })
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
 
-  const dayCount = computeRentalDays(from, to)
-  const validDates = dayCount > 0
+  const isNumericId = /^\d+$/.test(rawParam) && Number(rawParam) > 0
+  const validParam = isNumericId || rawParam.length > 0
+  const dateRangeValid = startDate < endDate
+  const isoStart = dateRangeValid ? localInputToIsoUtc(startDate) : undefined
+  const isoEnd = dateRangeValid ? localInputToIsoUtc(endDate) : undefined
+  const requestKey = `${rawParam}|${isoStart ?? ''}|${isoEnd ?? ''}`
 
-  const clash = !validDates
-    ? false
-    : car.busyRangesDec2026.some(([startDay, endDay]) => {
-        const a = new Date(from).getTime()
-        const b = new Date(to).getTime()
-        const busyStart = new Date(2026, 11, startDay, 10).getTime()
-        const busyEnd = new Date(2026, 11, endDay, 10).getTime()
-        return a < busyEnd && b > busyStart
-      })
-
-  const totalCost = !validDates
-    ? 0
-    : dayCount * car.dailyRate + selectedExtras.reduce((sum, name) => sum + extraCost(name, dayCount), 0)
-
-  // Compute grid columns for the 14-day December 2026 calendar strip (days 7..20)
-  const stripInterval = useMemo(() => {
-    if (!validDates) return { visible: false, start: 0, end: 0 }
-    const first = new Date(2026, 11, 7).getTime()
-    const a = new Date(from).getTime()
-    const b = new Date(to).getTime()
-    const start = Math.max(1, Math.floor((a - first) / 86_400_000) + 1)
-    const end = Math.min(15, Math.floor((b - 1 - first) / 86_400_000) + 2)
-    const visible = start < end && start <= 14 && end >= 2
-    return { visible, start, end }
-  }, [validDates, from, to])
-
-  const canAdd = validDates && !clash
-  const saved = isSaved(car.plate)
-  const activePhoto = gallery[selectedPhotoIdx] ?? gallery[0]
-
-  function toggleExtra(name: ExtraOptionName) {
-    setSelectedExtras((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]))
-  }
-
-  function handleAddToCart() {
-    if (!canAdd) return
-    const res = addToCart({
-      plate: car.plate,
-      modelSlug: model.slug,
-      modelName: model.name,
-      year: model.year,
-      dailyRate: car.dailyRate,
-      from,
-      to,
-      featuresSummary: car.features.join(', ').toLowerCase(),
-      image: model.image,
-      silhouette: model.silhouette,
-      silhouetteColor: model.silhouetteColor,
-      extras: selectedExtras,
-    })
-    if (!res.ok && res.reason) {
-      setCartNotice(res.reason)
+  useEffect(() => {
+    if (!validParam) {
       return
     }
-    navigate('/cart')
+
+    const controller = new AbortController()
+    const carPromise = isNumericId
+      ? catalogApi.getCar(Number(rawParam), { startDate: isoStart, endDate: isoEnd }, controller.signal)
+      : catalogApi.getCarByPlate(rawParam, { startDate: isoStart, endDate: isoEnd }, controller.signal)
+
+    Promise.all([carPromise, catalogApi.listExtraOptions(controller.signal)])
+      .then(async ([carData, extraList]) => {
+        const siblingCars = await catalogApi.listCars(
+          { carModelId: carData.carModelId, startDate: isoStart, endDate: isoEnd },
+          controller.signal,
+        )
+        setLoaded({
+          key: requestKey,
+          state: { status: 'ready', car: carData, extras: extraList, siblings: siblingCars },
+        })
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        const message = err instanceof ApiError ? err.message : 'Failed to load car details.'
+        setLoaded({ key: requestKey, state: { status: 'error', message } })
+      })
+
+    return () => controller.abort()
+  }, [rawParam, isNumericId, validParam, isoStart, isoEnd, requestKey])
+
+  const loadState: CarLoadState = !validParam
+    ? { status: 'error', message: 'Invalid car identifier.' }
+    : loaded?.key === requestKey
+      ? loaded.state
+      : { status: 'loading' }
+
+  function updateDate(key: 'startDate' | 'endDate', value: string) {
+    const next = new URLSearchParams(params)
+    next.set(key, value)
+    if (key === 'startDate' && !params.get('endDate')) next.set('endDate', endDate)
+    if (key === 'endDate' && !params.get('startDate')) next.set('startDate', startDate)
+    setParams(next, { replace: true })
   }
 
-  function handleToggleSave() {
-    toggleSavedCar({
-      plate: car.plate,
-      modelSlug: model.slug,
-      modelName: model.name,
-      featuresSummary: car.features.join(', '),
-      dailyRate: car.dailyRate,
-      image: model.image,
-      silhouette: model.silhouette,
-      silhouetteColor: '#b9862b',
-      isFree: !clash,
-      statusText: clash ? car.unavailableReason ?? 'Unavailable for your dates' : 'Free for your dates',
-    })
+  function toggleExtra(extraId: number) {
+    setSelectedExtraIds((prev) => (prev.includes(extraId) ? prev.filter((x) => x !== extraId) : [...prev, extraId]))
   }
+
+  async function handleAddToCart(car: CarDetail) {
+    if (!isoStart || !isoEnd || !car.isAvailable) return
+    setAddError(null)
+
+    if (auth.status === 'anonymous') {
+      navigate('/login', { state: { from: `${location.pathname}${location.search}` } })
+      return
+    }
+
+    setAdding(true)
+    try {
+      await addItem({
+        carId: car.id,
+        startDate: isoStart,
+        endDate: isoEnd,
+        extraOptionIds: selectedExtraIds,
+      })
+      navigate('/cart')
+    } catch (err: unknown) {
+      setAddError(err instanceof ApiError ? err.message : 'Could not add this car to your cart.')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  if (loadState.status === 'loading') {
+    return (
+      <div className="page">
+        <Spinner label="Loading car details" />
+      </div>
+    )
+  }
+
+  if (loadState.status === 'error') {
+    return (
+      <div className="page">
+        <div className="wrap" style={{ maxWidth: 640 }}>
+          <Alert>{loadState.message}</Alert>
+          <Link to="/catalog" className="btn">
+            ← Back to catalog
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const { car, extras, siblings } = loadState
+  const activeImageIdx = imageSelection.carKey === requestKey ? imageSelection.index : 0
+  const activeImage = car.images[activeImageIdx] ?? car.images[0]
+  const rentalDays = dateRangeValid ? calculateRentalDays(startDate, endDate) : 0
+  const dateQuery = carryDateQuery(startDate, endDate)
+  const chosenExtras = extras.filter((e) => selectedExtraIds.includes(e.id))
+  const carSubtotal = rentalDays * car.dailyRate
+  const extrasTotal = chosenExtras.reduce(
+    (sum, item) => sum + (item.pricingType === 'PerDay' ? item.price * rentalDays : item.price),
+    0,
+  )
+  const estimatedTotal = carSubtotal + extrasTotal
+  const saved = isSaved(car.licensePlate)
 
   return (
     <div className="page" style={{ paddingBottom: 0 }}>
       <div className="wrap">
         <p className="crumbs">
-          <Link to="/catalog">Cars</Link> / <Link to={`/models/${model.slug}`}>{model.name}</Link> / {car.plate}
+          <Link to={`/catalog${dateQuery}`}>Cars</Link> /{' '}
+          <Link to={`/models/${car.carModelId}${dateQuery}`}>
+            {car.brandName} {car.modelName}
+          </Link>{' '}
+          / {car.licensePlate}
         </p>
 
         <div className="carhead">
           <h1>
-            {model.name} {model.year}
+            {car.brandName} {car.modelName} {car.modelYear}
           </h1>
-          <KeyTag label={car.plate} size="lg" holeColor="var(--counter)" />
+          <KeyTag label={car.licensePlate} size="lg" holeColor="var(--counter)" />
         </div>
         <p className="muted">
-          {model.type}, {model.seats} seats.{' '}
-          <span className="stars" aria-hidden="true">
-            ★
-          </span>{' '}
-          {model.rating.toFixed(1)} from {model.reviewCount} reviews of this model.
+          {car.seats} seats · VIN {car.vin}
         </p>
 
         <div className="car">
           <div>
-            <div className="slip photo" style={activePhoto ? undefined : { color: model.silhouetteColor }}>
-              {activePhoto ? (
-                <img src={activePhoto.src} alt={activePhoto.alt} />
+            <div className="slip photo">
+              {activeImage ? (
+                <img src={activeImage.imageUrl} alt={`${car.brandName} ${car.modelName} (${car.licensePlate})`} />
               ) : (
-                <CarSilhouette shape={model.silhouette} />
+                <span className="muted">No image</span>
               )}
             </div>
-            {gallery.length > 1 && (
+            {car.images.length > 1 && (
               <div className="thumbs">
-                {gallery.map((photo, idx) => (
+                {car.images.map((img, index) => (
                   <button
-                    key={photo.src}
+                    key={img.id}
                     type="button"
-                    aria-pressed={idx === selectedPhotoIdx}
-                    onClick={() => setSelectedPhotoIdx(idx)}
+                    aria-pressed={index === activeImageIdx}
+                    onClick={() => setImageSelection({ carKey: requestKey, index })}
                   >
-                    <img src={photo.src} alt={photo.alt} />
+                    <img src={img.imageUrl} alt={`${car.modelName} view ${index + 1}`} />
                   </button>
                 ))}
               </div>
@@ -161,14 +208,16 @@ export function CarPage() {
                   <tbody>
                     <tr>
                       <th>Model</th>
-                      <td>{model.name}, base price</td>
-                      <td className="num">{model.basePricePerDay} lei a day</td>
+                      <td>
+                        {car.brandName} {car.modelName}, base price
+                      </td>
+                      <td className="num">{car.basePricePerDay} lei a day</td>
                     </tr>
-                    {car.featureBreakdown.map((item, idx) => (
-                      <tr key={`${item.label}-${idx}`}>
-                        <th>{item.group}</th>
-                        <td>{item.label}</td>
-                        <td className="num">{item.extraPerDay > 0 ? `+ ${item.extraPerDay}` : 'included'}</td>
+                    {car.features.map((feat) => (
+                      <tr key={feat.carFeatureId}>
+                        <th>{feat.featureGroup}</th>
+                        <td>{feat.name}</td>
+                        <td className="num">{feat.extraPricePerDay === 0 ? 'included' : `+ ${feat.extraPricePerDay}`}</td>
                       </tr>
                     ))}
                     <tr>
@@ -184,66 +233,26 @@ export function CarPage() {
                 </table>
               </div>
               <p className="fine">
-                These are fitted to this car and included in its daily rate. Other {model.name.split(' ').at(-1)}s have
-                a different set; compare them below.
+                These are fitted to this car and included in its daily rate. Other {car.modelName} units have a different set.
               </p>
             </section>
 
             <section className="block-gap">
-              <h2>When {car.plate} is free</h2>
+              <h2>Availability</h2>
               <div className="slip slip--pad">
-                <div className="cal" role="img" aria-label={`7 to 20 December availability strip for ${car.plate}`}>
-                  <div className="cal__days" aria-hidden="true">
-                    {DEC_2026_DAYS.map((day, idx) => {
-                      const col = idx + 1
-                      const inRange = stripInterval.visible && col >= stripInterval.start && col < stripInterval.end
-                      return (
-                        <span key={day} className={inRange ? 'req' : undefined}>
-                          {day}
-                        </span>
-                      )
-                    })}
-                  </div>
-                  <div className="cal__track">
-                    {stripInterval.visible && (
-                      <span
-                        className="cal__req"
-                        style={{ gridColumn: `${stripInterval.start} / ${stripInterval.end}` }}
-                      />
-                    )}
-                    {car.busyRangesDec2026.map(([startDay, endDay]) => {
-                      const startCol = Math.max(1, startDay - 6)
-                      const endCol = Math.min(15, endDay - 6)
-                      return (
-                        <span
-                          key={`${startDay}-${endDay}`}
-                          className="cal__busy"
-                          style={{ gridColumn: `${startCol} / ${endCol}` }}
-                        >
-                          Rented
-                        </span>
-                      )
-                    })}
-                  </div>
-                </div>
-                <p style={{ margin: '14px 0 0' }}>
-                  <span className={`stamp ${canAdd ? 'stamp--ok' : 'stamp--no'}`}>
-                    {!validDates ? 'Check your dates' : clash ? 'Already rented on these dates' : 'Free for your dates'}
-                  </span>
+                <span className={`stamp ${car.isAvailable ? 'stamp--ok' : 'stamp--no'}`}>
+                  {car.isAvailable ? 'Free for your dates' : 'Unavailable for selected dates'}
+                </span>
+                <p className="fine">
+                  Final reservation holds are verified atomically in PostgreSQL when you proceed to payment.
                 </p>
-                <p className="fine">Days shown are in December 2026.</p>
               </div>
             </section>
           </div>
 
           <aside className="book slip" aria-label="Rent this car">
             <div className="book__in">
-              <h2>Rent {car.plate}</h2>
-              {cartNotice && (
-                <p className="notice notice--bad" role="alert">
-                  {cartNotice}
-                </p>
-              )}
+              <h2>Rent {car.licensePlate}</h2>
               <div className="book__dates">
                 <div>
                   <label htmlFor="from">Pick-up</label>
@@ -251,8 +260,8 @@ export function CarPage() {
                     className="input"
                     id="from"
                     type="datetime-local"
-                    value={from}
-                    onChange={(e) => setFrom(e.target.value)}
+                    value={startDate}
+                    onChange={(e) => updateDate('startDate', e.target.value)}
                   />
                 </div>
                 <div>
@@ -261,155 +270,155 @@ export function CarPage() {
                     className="input"
                     id="to"
                     type="datetime-local"
-                    value={to}
-                    onChange={(e) => setTo(e.target.value)}
+                    value={endDate}
+                    onChange={(e) => updateDate('endDate', e.target.value)}
                   />
                 </div>
               </div>
-              <p className="fine" style={{ marginTop: 6, color: validDates ? undefined : 'var(--stamp-red)' }}>
-                {validDates
-                  ? `${formatDays(dayCount)}. A started day counts as a full day.`
-                  : 'The return must be after the pick-up.'}
-              </p>
+              {!dateRangeValid ? (
+                <div style={{ marginTop: 10 }}>
+                  <Alert>Return date must be after pick-up date.</Alert>
+                </div>
+              ) : (
+                <p className="fine" style={{ marginTop: 6 }}>
+                  {rentalDays} {rentalDays === 1 ? 'day' : 'days'}. A started day counts as a full day.
+                </p>
+              )}
 
-              <hr />
-              <h3 style={{ marginBottom: 6 }}>Add extras</h3>
-              {EXTRA_OPTIONS.map((opt) => (
-                <label key={opt.name} className="check">
-                  <input
-                    type="checkbox"
-                    checked={selectedExtras.includes(opt.name)}
-                    onChange={() => toggleExtra(opt.name)}
-                  />{' '}
-                  {opt.name}{' '}
-                  <span className="price">
-                    {opt.price} lei {opt.per === 'day' ? 'a day' : 'once'}
-                  </span>
-                </label>
-              ))}
+              {extras.length > 0 && (
+                <>
+                  <hr />
+                  <h3 style={{ marginBottom: 6 }}>Add extras</h3>
+                  {extras.map((extra) => (
+                    <label key={extra.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={selectedExtraIds.includes(extra.id)}
+                        onChange={() => toggleExtra(extra.id)}
+                      />{' '}
+                      {extra.name}{' '}
+                      <span className="price">
+                        {extra.price} lei {extra.pricingType === 'PerDay' ? 'a day' : 'once'}
+                      </span>
+                    </label>
+                  ))}
+                </>
+              )}
 
               <hr />
               <dl className="lines">
-                {validDates && (
+                {dateRangeValid && (
                   <>
                     <div>
                       <dt>
-                        Car, {formatDays(dayCount)} × {car.dailyRate} lei
+                        Car, {rentalDays} {rentalDays === 1 ? 'day' : 'days'} × {car.dailyRate} lei
                       </dt>
-                      <dd>{formatLei(dayCount * car.dailyRate)}</dd>
+                      <dd>{carSubtotal} lei</dd>
                     </div>
-                    {EXTRA_OPTIONS.filter((opt) => selectedExtras.includes(opt.name)).map((opt) => (
-                      <div key={opt.name}>
-                        <dt>{opt.per === 'day' ? `${opt.name}, ${formatDays(dayCount)} × ${opt.price} lei` : opt.name}</dt>
-                        <dd>{formatLei(extraCost(opt.name, dayCount))}</dd>
-                      </div>
-                    ))}
+                    {chosenExtras.map((extra) => {
+                      const cost = extra.pricingType === 'PerDay' ? extra.price * rentalDays : extra.price
+                      return (
+                        <div key={extra.id}>
+                          <dt>{extra.name}</dt>
+                          <dd>{cost} lei</dd>
+                        </div>
+                      )
+                    })}
                   </>
                 )}
                 <div className="total">
                   <dt>Total for this car</dt>
-                  <dd>{validDates ? formatLei(totalCost) : '–'}</dd>
+                  <dd>{dateRangeValid ? `${estimatedTotal} lei` : '–'}</dd>
                 </div>
               </dl>
+
+              {addError && (
+                <div style={{ marginTop: 12 }}>
+                  <Alert>{addError}</Alert>
+                </div>
+              )}
 
               <p style={{ marginTop: 16 }}>
                 <button
                   type="button"
                   className="btn btn--primary btn--block"
-                  disabled={!canAdd}
-                  onClick={handleAddToCart}
+                  disabled={!car.isAvailable || !dateRangeValid || adding}
+                  onClick={() => void handleAddToCart(car)}
                 >
-                  {canAdd ? 'Add to cart' : 'Pick other dates to add this car'}
+                  {adding
+                    ? 'Adding to cart…'
+                    : car.isAvailable
+                      ? 'Add to cart'
+                      : 'Unavailable for selected dates'}
                 </button>
               </p>
               <p style={{ margin: 0 }}>
-                <button className="btn btn--block" type="button" onClick={handleToggleSave}>
+                <button
+                  className="btn btn--block"
+                  type="button"
+                  onClick={() =>
+                    toggleSavedCar({
+                      plate: car.licensePlate,
+                      modelSlug: String(car.carModelId),
+                      modelName: `${car.brandName} ${car.modelName}`,
+                      featuresSummary: car.features.map((f) => f.name).join(', '),
+                      dailyRate: car.dailyRate,
+                      image: activeImage?.imageUrl,
+                      silhouette: 'hatch',
+                      silhouetteColor: '#22303a',
+                      isFree: car.isAvailable,
+                      statusText: car.isAvailable ? 'Free for your dates' : 'Unavailable for selected dates',
+                    })
+                  }
+                >
                   {saved ? 'Remove from saved cars' : 'Save this car for later'}
                 </button>
               </p>
               <p className="fine">
-                Pick-up place and its fee are chosen at checkout. The car is held for you once you start paying.
+                Pick-up place and its fee are chosen at checkout. Final totals are recalculated on the server.
               </p>
             </div>
           </aside>
         </div>
       </div>
 
-      <section className="board" aria-labelledby="board-title">
-        <div className="wrap">
-          <h2 id="board-title">
-            All {siblingCars.length} {model.name.split(' ').at(-1)}
-            {siblingCars.length === 1 ? '' : 's'} on the board
-          </h2>
-          <p>Each key is one car. Prices differ because each car is fitted differently. A missing key is out for your dates.</p>
-          <div className="board__hooks">
-            {siblingCars.map((sibling) => {
-              const isCurrent = sibling.plate === car.plate
-              if (isCurrent) {
+      {siblings.length > 1 && (
+        <section className="board" aria-labelledby="board-title">
+          <div className="wrap">
+            <h2 id="board-title">
+              All {siblings.length} {car.modelName} {siblings.length === 1 ? 'car' : 'cars'} on the board
+            </h2>
+            <p>Each key is one car. Prices differ because each car is fitted differently.</p>
+            <div className="board__hooks">
+              {siblings.map((sibling) => {
+                const isCurrent = sibling.id === car.id
+                if (isCurrent) {
+                  return (
+                    <div key={sibling.id} className="hook is-here">
+                      <KeyTag label={sibling.licensePlate} />
+                      <small>{sibling.features.map((f) => f.name).join(', ')}</small>
+                      <b className="num">{sibling.dailyRate} lei a day</b>
+                      <em>You are looking at this one</em>
+                    </div>
+                  )
+                }
                 return (
-                  <div key={sibling.plate} className="hook is-here">
-                    <KeyTag label={sibling.plate} />
-                    <small>
-                      {sibling.engine}, {sibling.transmission.toLowerCase()}
-                      <br />
-                      {sibling.features.slice(2).join(', ') || 'Standard trim'}
-                    </small>
+                  <Link
+                    key={sibling.id}
+                    className={`hook ${sibling.isAvailable ? '' : 'is-out'}`.trim()}
+                    to={`/cars/${sibling.id}${dateQuery}`}
+                  >
+                    <KeyTag label={sibling.licensePlate} out={!sibling.isAvailable} />
+                    <small>{sibling.features.map((f) => f.name).join(', ')}</small>
                     <b className="num">{sibling.dailyRate} lei a day</b>
-                    <em>You are looking at this one</em>
-                  </div>
+                    <em>{sibling.isAvailable ? 'Free for your dates' : 'Unavailable for dates'}</em>
+                  </Link>
                 )
-              }
-              return (
-                <Link
-                  key={sibling.plate}
-                  className={`hook ${sibling.freeForDefaultDates ? '' : 'is-out'}`.trim()}
-                  to={`/cars/${plateToParam(sibling.plate)}`}
-                >
-                  <KeyTag label={sibling.plate} out={!sibling.freeForDefaultDates} />
-                  <small>
-                    {sibling.engine}, {sibling.transmission.toLowerCase()}
-                    <br />
-                    {sibling.features.slice(2).join(', ') || 'Standard trim'}
-                  </small>
-                  <b className="num">{sibling.dailyRate} lei a day</b>
-                  <em>{sibling.freeForDefaultDates ? 'Free for your dates' : sibling.unavailableReason ?? 'Unavailable'}</em>
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-
-      <div className="wrap" style={{ paddingBottom: 72 }}>
-        <section className="block-gap" style={{ maxWidth: 720 }}>
-          <h2>What renters say about the {model.name.split(' ').at(-1)}</h2>
-          <div className="slip slip--pad">
-            {model.reviews.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>
-                No reviews yet for this model.
-              </p>
-            ) : (
-              <>
-                {model.reviews.map((rev) => (
-                  <div key={rev.id} className="review">
-                    <p style={{ marginBottom: 4 }}>
-                      <span className="stars" aria-label={`${rev.stars} out of 5`}>
-                        {'★'.repeat(rev.stars)}
-                        {'☆'.repeat(5 - rev.stars)}
-                      </span>{' '}
-                      <b>{rev.author}</b> <span className="muted">{rev.context}</span>
-                    </p>
-                    <p style={{ margin: 0 }}>{rev.comment}</p>
-                  </div>
-                ))}
-                <p style={{ margin: '12px 0 0' }}>
-                  <Link to={`/models/${model.slug}`}>Read all {model.reviewCount} reviews</Link>
-                </p>
-              </>
-            )}
+              })}
+            </div>
           </div>
         </section>
-      </div>
+      )}
     </div>
   )
 }
