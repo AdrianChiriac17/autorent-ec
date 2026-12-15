@@ -4,7 +4,6 @@ import { Alert } from '../../../components/Alert'
 import { KeyTag } from '../../../components/KeyTag'
 import { Spinner } from '../../../components/Spinner'
 import { ApiError } from '../../../lib/http'
-import { useMockStore } from '../../../lib/useMockStore'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCart } from '../../cart/hooks/useCart'
 import { catalogApi } from '../../catalog/api/catalogApi'
@@ -15,6 +14,7 @@ import {
   defaultRentalWindow,
   localInputToIsoUtc,
 } from '../../catalog/utils/dates'
+import { wishlistApi } from '../../wishlist/api/wishlistApi'
 
 type CarLoadState =
   | { status: 'loading' }
@@ -29,7 +29,6 @@ export function CarPage() {
   const location = useLocation()
   const { state: auth } = useAuth()
   const { addItem } = useCart()
-  const { isSaved, toggleSavedCar } = useMockStore()
 
   const fallbackWindow = useState(defaultRentalWindow)[0]
   const startDate = params.get('startDate') ?? fallbackWindow.startLocal
@@ -40,6 +39,9 @@ export function CarPage() {
   const [imageSelection, setImageSelection] = useState<{ carKey: string; index: number }>({ carKey: '', index: 0 })
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
+  const [savedCarIds, setSavedCarIds] = useState<Set<number>>(() => new Set())
+  const [savingWishlist, setSavingWishlist] = useState(false)
+  const [wishlistError, setWishlistError] = useState<string | null>(null)
 
   const isNumericId = /^\d+$/.test(rawParam) && Number(rawParam) > 0
   const validParam = isNumericId || rawParam.length > 0
@@ -77,6 +79,24 @@ export function CarPage() {
 
     return () => controller.abort()
   }, [rawParam, isNumericId, validParam, isoStart, isoEnd, requestKey])
+
+  useEffect(() => {
+    if (auth.status !== 'authenticated') {
+      return
+    }
+
+    const controller = new AbortController()
+    wishlistApi
+      .list(undefined, controller.signal)
+      .then((items) => {
+        setSavedCarIds(new Set(items.map((item) => item.carId)))
+      })
+      .catch(() => {
+        // Non-critical initial wishlist lookup; toggle actions surface errors directly.
+      })
+
+    return () => controller.abort()
+  }, [auth.status])
 
   const loadState: CarLoadState = !validParam
     ? { status: 'error', message: 'Invalid car identifier.' }
@@ -154,7 +174,34 @@ export function CarPage() {
     0,
   )
   const estimatedTotal = carSubtotal + extrasTotal
-  const saved = isSaved(car.licensePlate)
+  const saved = auth.status === 'authenticated' && savedCarIds.has(car.id)
+
+  async function handleToggleSaved(carId: number) {
+    setWishlistError(null)
+    if (auth.status !== 'authenticated') {
+      navigate('/login', { state: { from: `${location.pathname}${location.search}` } })
+      return
+    }
+
+    setSavingWishlist(true)
+    try {
+      if (savedCarIds.has(carId)) {
+        await wishlistApi.remove(carId)
+        setSavedCarIds((prev) => {
+          const next = new Set(prev)
+          next.delete(carId)
+          return next
+        })
+      } else {
+        await wishlistApi.add(carId)
+        setSavedCarIds((prev) => new Set(prev).add(carId))
+      }
+    } catch (err: unknown) {
+      setWishlistError(err instanceof ApiError ? err.message : 'Could not update saved cars.')
+    } finally {
+      setSavingWishlist(false)
+    }
+  }
 
   return (
     <div className="page" style={{ paddingBottom: 0 }}>
@@ -352,26 +399,23 @@ export function CarPage() {
                       : 'Unavailable for selected dates'}
                 </button>
               </p>
+              {wishlistError && (
+                <div style={{ marginTop: 10 }}>
+                  <Alert>{wishlistError}</Alert>
+                </div>
+              )}
               <p style={{ margin: 0 }}>
                 <button
                   className="btn btn--block"
                   type="button"
-                  onClick={() =>
-                    toggleSavedCar({
-                      plate: car.licensePlate,
-                      modelSlug: String(car.carModelId),
-                      modelName: `${car.brandName} ${car.modelName}`,
-                      featuresSummary: car.features.map((f) => f.name).join(', '),
-                      dailyRate: car.dailyRate,
-                      image: activeImage?.imageUrl,
-                      silhouette: 'hatch',
-                      silhouetteColor: '#22303a',
-                      isFree: car.isAvailable,
-                      statusText: car.isAvailable ? 'Free for your dates' : 'Unavailable for selected dates',
-                    })
-                  }
+                  disabled={savingWishlist}
+                  onClick={() => void handleToggleSaved(car.id)}
                 >
-                  {saved ? 'Remove from saved cars' : 'Save this car for later'}
+                  {savingWishlist
+                    ? 'Saving…'
+                    : saved
+                      ? 'Remove from saved cars'
+                      : 'Save this car for later'}
                 </button>
               </p>
               <p className="fine">

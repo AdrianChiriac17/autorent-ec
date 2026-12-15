@@ -87,6 +87,9 @@ describe('CarPage', () => {
       if (url.includes('/cars/by-plate/dj-02-arc')) return Promise.resolve(jsonResponse(200, carDetail))
       if (url.includes('/extra-options')) return Promise.resolve(jsonResponse(200, extraOptions))
       if (url.includes('/cars?carModelId=1')) return Promise.resolve(jsonResponse(200, []))
+      if (url.endsWith('/wishlist') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse(200, []))
+      }
       if (url.endsWith('/cart/items') && init?.method === 'POST') {
         return Promise.resolve(jsonResponse(201, { ...emptyCart, items: [{ id: 99 }] }))
       }
@@ -113,5 +116,45 @@ describe('CarPage', () => {
     const body = JSON.parse(String(postCall?.[1]?.body)) as { carId: number; extraOptionIds: number[] }
     expect(body.carId).toBe(2)
     expect(body.extraOptionIds).toEqual([7])
+  })
+
+  it('toggles saved car via POST and DELETE /api/v1/wishlist', async () => {
+    tokenStorage.set('valid-token')
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/auth/me')) return Promise.resolve(jsonResponse(200, userProfile))
+      if (url.endsWith('/cart') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse(200, emptyCart))
+      }
+      if (url.includes('/cars/by-plate/dj-02-arc')) return Promise.resolve(jsonResponse(200, carDetail))
+      if (url.includes('/extra-options')) return Promise.resolve(jsonResponse(200, extraOptions))
+      if (url.includes('/cars?carModelId=1')) return Promise.resolve(jsonResponse(200, []))
+      if (url.endsWith('/wishlist') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse(200, []))
+      }
+      if (url.endsWith('/wishlist') && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(201, { carId: 2, licensePlate: 'DJ-02-ARC' }))
+      }
+      if (url.endsWith('/wishlist/2') && init?.method === 'DELETE') {
+        return Promise.resolve(new Response(null, { status: 204 }))
+      }
+      return Promise.resolve(jsonResponse(404, { title: 'Not found' }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderCar('/cars/dj-02-arc')
+
+    const saveBtn = await screen.findByRole('button', { name: 'Save this car for later' })
+    await userEvent.click(saveBtn)
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Remove from saved cars' })).toBeInTheDocument()
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from saved cars' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save this car for later' })).toBeInTheDocument()
+    })
   })
 })

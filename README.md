@@ -2,7 +2,7 @@
 
 Online car rental store for Craiova, built for the E-Commerce course (2026–2027). A customer browses car models, picks a specific car for a date interval, adds optional extras and checks out. Payments run through Stripe Test Mode.
 
-> **Status:** core customer flow implemented — full ERD v3 schema, auth/account, live 32-model catalog & car configuration filters, persistent cart, checkout & immutable order snapshots, PostgreSQL overlap protection (`EX_Reservations_NoOverlap`), and Stripe Test Mode Checkout + verified idempotent webhooks. Admin fleet/orders management comes next.
+> **Status:** full A1–A12 core + B1/B4/B7 implemented — full ERD v3 schema, auth/account, live 31-model / 47-car catalog & car configuration filters, real wishlist (`/saved`), persistent cart, checkout & immutable order snapshots, PostgreSQL overlap protection (`EX_Reservations_NoOverlap`), Stripe Test Mode Checkout + verified idempotent webhooks, and complete Admin panel (dashboard, orders, fleet, maintenance, extras, users). Remaining bonus scope: B3 (post-rental reviews) and B6 (Mailtrap emails).
 
 ## Stack
 
@@ -111,6 +111,7 @@ Declared as required by the course rules.
 | Tool | Used for |
 |---|---|
 | Claude Code (Anthropic) | Repository restructuring, scaffolding, backend and frontend implementation, tests |
+| Google Antigravity (Gemini) | Planning, wishlist implementation, responsive/security polish, documentation & verification |
 
 ## Team
 

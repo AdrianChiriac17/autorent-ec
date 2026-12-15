@@ -141,21 +141,23 @@ export function AdminDashboardPage() {
             {dashboard.upcomingCounterEvents.length === 0 ? (
               <p className="muted">No pick-ups or returns scheduled in the next 7 days.</p>
             ) : (
-              <table className="table">
-                <tbody>
-                  {dashboard.upcomingCounterEvents.map((item) => (
-                    <tr key={`${item.orderNumber}-${item.licensePlate}-${item.action}`}>
-                      <td>{formatShortDateTime(item.scheduledAtUtc)}</td>
-                      <td>
-                        {item.action} <KeyTag label={item.licensePlate} size="sm" />
-                      </td>
-                      <td>
-                        <Link to={`/rentals/${item.orderNumber}`}>{item.customerName}</Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="tablewrap">
+                <table className="table">
+                  <tbody>
+                    {dashboard.upcomingCounterEvents.map((item) => (
+                      <tr key={`${item.orderNumber}-${item.licensePlate}-${item.action}`}>
+                        <td>{formatShortDateTime(item.scheduledAtUtc)}</td>
+                        <td>
+                          {item.action} <KeyTag label={item.licensePlate} size="sm" />
+                        </td>
+                        <td>
+                          <Link to={`/rentals/${item.orderNumber}`}>{item.customerName}</Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             <p style={{ margin: '12px 0 0' }}>
               <Link to="/admin/orders">Go to orders</Link>

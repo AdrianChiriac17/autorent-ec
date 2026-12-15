@@ -252,7 +252,7 @@ export function AdminOrdersPage() {
                             <span className="muted">Final</span>
                           )}
                           {rowError?.id === order.id && (
-                            <div className="fine" style={{ color: 'var(--bad)', marginTop: 4 }}>
+                            <div className="fine" style={{ color: 'var(--stamp-red)', marginTop: 4 }}>
                               {rowError.message}
                             </div>
                           )}

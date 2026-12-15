@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { App } from './app/App'
 import { AuthProvider } from './features/auth/AuthProvider'
-import { MockStoreProvider } from './lib/MockStoreProvider'
 import './styles/index.css'
 
 const root = document.getElementById('root')
@@ -15,9 +14,7 @@ createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <MockStoreProvider>
-          <App />
-        </MockStoreProvider>
+        <App />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

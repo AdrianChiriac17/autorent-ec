@@ -420,6 +420,8 @@
   .input,
   .select {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: 44px;
     padding: 8px 12px;
     border: 1.5px solid var(--ink-2);
@@ -1766,10 +1768,35 @@
 
     .top__user {
       margin-left: auto;
+      flex-wrap: wrap;
+      gap: 8px 12px;
     }
 
     .top__user > .top__account {
       display: none;
+    }
+
+    .slip--pad {
+      padding: 16px;
+    }
+
+    .tabs button {
+      padding: 6px 12px;
+      font-size: 0.9375rem;
+    }
+
+    .bars {
+      gap: 4px;
+    }
+
+    .bars div {
+      font-size: 0.7rem;
+      text-align: center;
+    }
+
+    .stat b {
+      font-size: 1.6rem;
+      overflow-wrap: anywhere;
     }
 
     .dates__row .btn {

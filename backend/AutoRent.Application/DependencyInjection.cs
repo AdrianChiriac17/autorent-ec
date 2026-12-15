@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<UserAdminService>();
         services.AddScoped<CarFilterService>();
         services.AddScoped<CarCatalogService>();
+        services.AddScoped<WishlistService>();
         return services;
     }
 }

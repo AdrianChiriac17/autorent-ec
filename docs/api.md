@@ -38,6 +38,9 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `POST` | `/cart/items` | Active user | `201` `Cart` | Add one concrete `carId` + `[startDate, endDate)` + optional `extraOptionIds`. Max 3 items per cart. |
 | `PUT` | `/cart/items/{id}` | Owner | `200` `Cart` | Update rental dates and/or selected `extraOptionIds` on a cart item. |
 | `DELETE` | `/cart/items/{id}` | Owner | `204` | Remove a cart item. |
+| `GET` | `/wishlist?startDate=&endDate=` | Active user | `200` `WishlistItemDto[]` | Saved individual physical cars for the current user, with live daily rate and availability for optional `[startDate, endDate)`. |
+| `POST` | `/wishlist` | Active user | `201` `WishlistItemDto` | Body `{ "carId": number }`. Idempotently saves a concrete car (never reserves or holds the car). |
+| `DELETE` | `/wishlist/{carId}` | Active user | `204` | Removes a car from the current user's wishlist (idempotent). |
 | `GET` | `/pickup-locations` | Public | `200` `PickupLocation[]` | Active pick-up/delivery options and their fees (ordered by fee). |
 | `POST` | `/checkout/preview` | Active user | `200` `CheckoutPreview` | Server-side recalculation of cart + selected `pickupLocationId`. |
 | `POST` | `/checkout/orders` | Active user | `201` `OrderDetail` | Re-validates cart & creates a `New`/`Unpaid` order with immutable price/feature/extra/address snapshots, then clears the cart. |
@@ -89,6 +92,11 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 // ExtraOptionDto
 { "id": 1, "name": "Child seat", "price": 15.00, "pricingType": "PerDay" }
 
+// WishlistItemDto
+{ "carId": 2, "carModelId": 1, "brandName": "Dacia", "modelName": "Logan", "modelYear": 2024, "seats": 5,
+  "licensePlate": "DJ-02-ARC", "status": "Available", "basePricePerDay": 150.00, "dailyRate": 223.00,
+  "isAvailable": true, "primaryImageUrl": "https://…", "features": [InstalledFeatureDto] }
+
 // StartPaymentCheckoutResponse
 { "paymentId": 10, "orderId": 4, "orderNumber": "AR-2026-123456",
   "stripeSessionId": "cs_test_…", "checkoutUrl": "https://checkout.stripe.com/…",
@@ -127,7 +135,7 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 403 | `auth.account_suspended` | Correct credentials, but the account is suspended. |
 | 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` / `payment.forbidden` | Authenticated, but not allowed (suspended, not an admin, or not the resource owner). |
 | 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` / `payment.order_not_found` | Target auth, cart, checkout, order, or payment resource does not exist. |
-| 404 | `car_model.not_found` / `car.not_found` | Requested car model or car does not exist (or is inactive). |
+| 404 | `car_model.not_found` / `car.not_found` / `wishlist.car_not_found` | Requested car model, car, or wishlist target car does not exist (or is inactive). |
 | 409 | `auth.email_taken` | The email is already registered (case-insensitive). |
 | 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` / `availability.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
 | 409 | `payment.already_paid` / `availability.already_confirmed` | Order has already been paid or already has confirmed reservations. |

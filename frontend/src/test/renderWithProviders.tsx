@@ -2,14 +2,11 @@ import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { AuthProvider } from '../features/auth/AuthProvider'
-import { MockStoreProvider } from '../lib/MockStoreProvider'
 
 export function renderWithProviders(ui: ReactNode, { route = '/' }: { route?: string } = {}) {
   return render(
     <MemoryRouter initialEntries={[route]}>
-      <AuthProvider>
-        <MockStoreProvider>{ui}</MockStoreProvider>
-      </AuthProvider>
+      <AuthProvider>{ui}</AuthProvider>
     </MemoryRouter>,
   )
 }
