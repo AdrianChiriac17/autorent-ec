@@ -23,6 +23,16 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `PATCH` | `/admin/users/{id}` | Admin | `200` `AdminUser` | Body `{ "isAdmin"?: bool, "isAccountActive"?: bool }`. An admin cannot demote or suspend themselves. |
 | `GET` | `/admin/orders?page=1&pageSize=20&status=&search=` | Admin | `200` `PagedResult<AdminOrderSummaryDto>` | List all orders with status filter and search by order number, customer name/email, or car license plate (`pageSize` ≤ 50). |
 | `PATCH` | `/admin/orders/{id}/status` | Admin | `200` `AdminOrderSummaryDto` | Body `{ "status": "Shipped" \| "Delivered" \| "Cancelled" }`. Enforces legal transitions (`Paid → Shipped` sets reservation `Active`, `Shipped → Delivered` sets `Completed`, `New/Paid → Cancelled` releases holds). Never allows manually marking an order `Paid`. |
+| `GET` / `POST` | `/admin/car-brands` | Admin | `200` / `201` `AdminCarBrandDto` | List all brands (with model counts) or create a new brand. |
+| `GET` / `POST` | `/admin/car-models` | Admin | `200` / `201` `AdminCarModelDto` | List all models (including inactive) with images & model-priced `CarFeatures`, or create a model. |
+| `PUT` | `/admin/car-models/{id}` | Admin | `200` `AdminCarModelDto` | Update model metadata and sync model `CarFeatures` (blocks removing features currently fitted on cars). |
+| `PATCH` | `/admin/car-models/{id}/active` | Admin | `200` `AdminCarModelDto` | Toggle model visibility in the public catalog (`isActive`). |
+| `POST` | `/admin/car-models/{id}/images` | Admin | `201` `AdminCarModelImageDto` | `multipart/form-data` (`file`, optional `isPrimary`). Validates JPEG/PNG/WebP via magic bytes (≤ 5 MB) and uploads to Supabase Storage (or local fallback). |
+| `PATCH` / `DELETE` | `/admin/car-models/{id}/images/{imageId}[/primary]` | Admin | `200` / `204` | Promote an image to primary or delete it (promoting next image and removing object from storage). |
+| `GET` / `POST` / `PUT` | `/admin/cars[/{id}]` | Admin | `200` / `201` `AdminCarDto` | List/create/update concrete physical cars, enforcing unique VIN/plate and `UniquePerCar` feature exclusivity. |
+| `PATCH` | `/admin/cars/{id}/status` | Admin | `200` `AdminCarDto` | Quick status transition (`Available`, `InMaintenance`, `Retired`). |
+| `GET` / `POST` / `DELETE` | `/admin/cars/{carId}/maintenance-blocks[/{blockId}]` | Admin | `200` / `201` / `204` | Manage maintenance windows per car (blocks overlap with `Confirmed`/`Active` reservations). |
+| `GET` / `POST` / `PUT` | `/admin/extra-options[/{id}]` | Admin | `200` / `201` `AdminExtraOptionDto` | Manage global rental add-ons (`Fixed` / `PerDay`, active toggle). |
 | `GET` | `/cart` | Active user | `200` `Cart` | Persistent cart with server-recalculated totals, availability flags, and active `availableExtraOptions`. |
 | `POST` | `/cart/items` | Active user | `201` `Cart` | Add one concrete `carId` + `[startDate, endDate)` + optional `extraOptionIds`. Max 3 items per cart. |
 | `PUT` | `/cart/items/{id}` | Owner | `200` `Cart` | Update rental dates and/or selected `extraOptionIds` on a cart item. |
