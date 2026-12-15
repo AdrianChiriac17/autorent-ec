@@ -32,6 +32,8 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `GET` | `/orders/{id}` | Owner or Admin | `200` `OrderDetail` | Full order details with immutable price snapshots. |
 | `GET` | `/orders/by-number/{orderNumber}` | Owner or Admin | `200` `OrderDetail` | Same as above, addressed by `OrderNumber` (e.g. `AR-2026-123456`). |
 | `POST` | `/orders/{id}/cancel` | Owner or Admin | `200` `OrderDetail` | Cancels a `New` or `Paid` order and releases any pending/confirmed reservation. |
+| `POST` | `/payments/checkout` | Owner | `200` `StartPaymentCheckoutResponse` | Creates bounded `PendingPayment` holds and opens a Stripe Test Mode Checkout session for an `Unpaid` order. |
+| `POST` | `/payments/webhook` | Public (Stripe-signed) | `200` `{ received: true }` | Verifies `Stripe-Signature` over the raw payload, enforces `StripeEventId` idempotency, confirms or releases holds, and transitions the order to `Paid`. |
 
 "Active user" means a valid token whose account is not suspended (`IsAccountActive = true`).
 
@@ -73,6 +75,11 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 
 // ExtraOptionDto
 { "id": 1, "name": "Child seat", "price": 15.00, "pricingType": "PerDay" }
+
+// StartPaymentCheckoutResponse
+{ "paymentId": 10, "orderId": 4, "orderNumber": "AR-2026-123456",
+  "stripeSessionId": "cs_test_…", "checkoutUrl": "https://checkout.stripe.com/…",
+  "holdExpiresAt": "2026-11-20T10:45:00+00:00" }
 ```
 
 Register request: `email` (required, valid, ≤ 256), `password` (8–72 characters), `fullName` (2–150), `phone` (optional).
@@ -101,15 +108,18 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 400 | `dates.invalid_range` / `dates.in_past` / `cart.invalid_extra_option` / `orders.invalid_status` | Invalid rental dates, inactive extra option, or unknown status filter. |
 | 400 | `price_range.invalid` / `sort.invalid` / `dates.invalid` | Invalid catalog price bounds, sort key, or `[startDate, endDate)` interval. |
 | 400 | `filter.invalid_features` / `filter.unknown_feature` / `filter.exclusive_group_conflict` | Malformed/unknown `featureIds`, or >1 feature selected from a `uniquePerCar = true` group (`Engine` / `Transmission`). |
+| 400 | `payment.missing_signature` / `payment.invalid_signature` | Missing or invalid `Stripe-Signature` header on `POST /payments/webhook`. |
 | 401 | `auth.unauthenticated` | Missing, malformed, expired or wrongly signed token. |
 | 401 | `auth.invalid_credentials` | Wrong email or password (the same message for both). |
 | 403 | `auth.account_suspended` | Correct credentials, but the account is suspended. |
-| 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` | Authenticated, but not allowed (suspended, not an admin, or not the resource owner). |
-| 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` | Target auth, cart, checkout, or order resource does not exist. |
+| 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` / `payment.forbidden` | Authenticated, but not allowed (suspended, not an admin, or not the resource owner). |
+| 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` / `payment.order_not_found` | Target auth, cart, checkout, order, or payment resource does not exist. |
 | 404 | `car_model.not_found` / `car.not_found` | Requested car model or car does not exist (or is inactive). |
 | 409 | `auth.email_taken` | The email is already registered (case-insensitive). |
-| 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
+| 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` / `availability.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
+| 409 | `payment.already_paid` / `availability.already_confirmed` | Order has already been paid or already has confirmed reservations. |
 | 422 | `auth.current_password_invalid` | `currentPassword` on `PUT /users/me` did not match the stored password. |
 | 422 | `admin.self_lockout` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, empty cart at checkout, or non-cancellable order status). |
+| 422 | `payment.order_not_payable` / `payment.amount_mismatch` / `payment.currency_mismatch` / `payment.stripe_not_configured` / `payment.live_key_forbidden` | Order is not payable, webhook amount/currency mismatch, or invalid Stripe Test Mode configuration. |
 | 429 | `auth.rate_limited` | Too many login/register attempts from one IP (default 10 per minute). |
 | 500 | `server.error` | Unexpected error. No internal details are returned. |
