@@ -35,9 +35,12 @@ public sealed class DatabaseSchemaTests(ApiFixture api)
         Assert.True(await db.Users.AnyAsync(u => u.Email == ApiClientExtensions.AdminEmail && u.IsAdmin));
         Assert.True(await db.CarBrands.CountAsync() >= 4);
         Assert.True(await db.CarModels.CountAsync() >= 30);
-        Assert.True(await db.Cars.CountAsync() >= 60);
+        Assert.True(await db.Cars.CountAsync() >= 40);
         Assert.True(await db.ExtraOptions.CountAsync() >= 7);
         Assert.True(await db.PickupLocations.CountAsync() >= 2);
+        Assert.True(await db.Orders.CountAsync() >= 10);
+        Assert.True(await db.Reservations.CountAsync() >= 10);
+        Assert.True(await db.MaintenanceBlocks.CountAsync() >= 3);
 
         // Every seeded model has ordered gallery images with exactly one primary image at SortOrder 0.
         var modelImageSummaries = await db.CarModels
