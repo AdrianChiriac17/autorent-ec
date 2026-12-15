@@ -169,3 +169,43 @@ export type UpsertExtraOptionRequest = {
   pricingType: 'Fixed' | 'PerDay'
   isActive: boolean
 }
+
+export type AdminWeeklyRevenue = {
+  weekStartUtc: string
+  revenue: number
+  orderCount: number
+}
+
+export type AdminCounterEvent = {
+  scheduledAtUtc: string
+  action: 'Pick-up' | 'Return'
+  licensePlate: string
+  orderNumber: string
+  customerName: string
+}
+
+export type AdminTopModel = {
+  carModelId: number
+  modelName: string
+  rentalsCount: number
+  daysRented: number
+  revenue: number
+  averageRating: number | null
+}
+
+export type AdminDashboard = {
+  generatedAtUtc: string
+  totalPaidRevenue: number
+  revenueLast30Days: number
+  paidOrdersCount: number
+  pendingOrdersCount: number
+  activeRentalsCount: number
+  confirmedUpcomingCount: number
+  totalCarsCount: number
+  availableCarsCount: number
+  inMaintenanceCarsCount: number
+  totalUsersCount: number
+  weeklyRevenue: AdminWeeklyRevenue[]
+  upcomingCounterEvents: AdminCounterEvent[]
+  topModels: AdminTopModel[]
+}

@@ -105,6 +105,28 @@ public sealed class AdminOrdersEndpointsTests(ApiFixture api)
         Assert.Empty(cancelled.AllowedNextStatuses);
     }
 
+    [Fact]
+    public async Task Admin_dashboard_returns_live_revenue_fleet_and_weekly_metrics_and_blocks_non_admins()
+    {
+        var nonAdmin = api.CreateClient();
+        var auth = await nonAdmin.RegisterAsync(UniqueEmail("nonadmin-dash"));
+        nonAdmin.WithToken(auth.AccessToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await nonAdmin.GetAsync("/api/v1/admin/dashboard")).StatusCode);
+
+        var (customerClient, order, _) = await PlaceOrderAsync("admin-dash", daysAhead: 2);
+        await PayOrderViaWebhookAsync(customerClient, order);
+
+        var admin = await CreateAdminClientAsync();
+        var dash = await admin.GetFromJsonAsync<AdminDashboardDto>("/api/v1/admin/dashboard");
+        Assert.NotNull(dash);
+        Assert.True(dash.TotalPaidRevenue >= order.TotalAmount);
+        Assert.True(dash.PaidOrdersCount >= 1);
+        Assert.True(dash.TotalCarsCount > 0);
+        Assert.Equal(8, dash.WeeklyRevenue.Count);
+        Assert.Contains(dash.UpcomingCounterEvents, e => e.OrderNumber == order.OrderNumber && e.Action == "Pick-up");
+        Assert.NotEmpty(dash.TopModels);
+    }
+
     private async Task<HttpClient> CreateAdminClientAsync()
     {
         var client = api.CreateClient();

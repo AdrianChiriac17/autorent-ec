@@ -19,6 +19,7 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `POST` | `/auth/logout` | Active user | `204` | Ends the session on the client. Tokens are stateless, so the client must discard the token; it stays valid until it expires. |
 | `GET` | `/auth/me` | Active user | `200` `UserProfile` | The current user's profile. |
 | `PUT` | `/users/me` | Active user | `200` `UserProfile` | Update the current user's name, phone, embedded address, and optionally password. |
+| `GET` | `/admin/dashboard` | Admin | `200` `AdminDashboardDto` | Live sales, fleet, counter handovers/returns (next 7 days), 8-week revenue breakdown, and top earning models. |
 | `GET` | `/admin/users?page=1&pageSize=20&search=` | Admin | `200` `PagedResult<AdminUser>` | List users, optionally filtered by name or email. `pageSize` is at most 100. |
 | `PATCH` | `/admin/users/{id}` | Admin | `200` `AdminUser` | Body `{ "isAdmin"?: bool, "isAccountActive"?: bool }`. An admin cannot demote or suspend themselves. |
 | `GET` | `/admin/orders?page=1&pageSize=20&status=&search=` | Admin | `200` `PagedResult<AdminOrderSummaryDto>` | List all orders with status filter and search by order number, customer name/email, or car license plate (`pageSize` ≤ 50). |
