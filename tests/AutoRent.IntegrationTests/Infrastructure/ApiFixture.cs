@@ -21,6 +21,7 @@ public sealed class ApiFixture : IAsyncLifetime
     public string UserPassword { get; } = NewSecret();
     public FakePaymentGateway PaymentGateway { get; } = new($"whsec_test_{NewSecret()}");
     private readonly string _signingKey = NewSecret() + NewSecret();
+    private readonly string _uploadsDir = Path.Combine(Path.GetTempPath(), $"autorent-it-uploads-{NewSecret()}");
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
         .WithDatabase("autorent_tests")
@@ -52,6 +53,9 @@ public sealed class ApiFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("RateLimiting__AuthPermitPerMinute", "10000");
         Environment.SetEnvironmentVariable("STRIPE_SECRET_KEY", $"sk_test_{NewSecret()}");
         Environment.SetEnvironmentVariable("STRIPE_WEBHOOK_SECRET", PaymentGateway.WebhookSecret);
+        Environment.SetEnvironmentVariable("SUPABASE_URL", string.Empty);
+        Environment.SetEnvironmentVariable("SUPABASE_SECRET_KEY", string.Empty);
+        Environment.SetEnvironmentVariable("Storage__LocalRoot", _uploadsDir);
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -71,6 +75,10 @@ public sealed class ApiFixture : IAsyncLifetime
     {
         await _factory.DisposeAsync();
         await _postgres.DisposeAsync();
+        if (Directory.Exists(_uploadsDir))
+        {
+            Directory.Delete(_uploadsDir, recursive: true);
+        }
     }
 }
 
