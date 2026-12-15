@@ -69,10 +69,13 @@ public sealed class EmailNotificationsTests(ApiFixture api)
         var payload = $$"""
             {
               "id": "evt_mail_{{Guid.NewGuid():N}}",
+              "object": "event",
+              "api_version": "2024-06-20",
               "type": "checkout.session.completed",
               "data": {
                 "object": {
                   "id": "{{checkout.StripeSessionId}}",
+                  "object": "checkout.session",
                   "payment_intent": "pi_mail_{{Guid.NewGuid():N}}",
                   "payment_status": "paid",
                   "amount_total": {{amountCents}},

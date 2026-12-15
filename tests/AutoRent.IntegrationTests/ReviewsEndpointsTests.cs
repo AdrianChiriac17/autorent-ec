@@ -81,10 +81,13 @@ public sealed class ReviewsEndpointsTests(ApiFixture api)
         var payload = $$"""
             {
               "id": "evt_rev_{{Guid.NewGuid():N}}",
+              "object": "event",
+              "api_version": "2024-06-20",
               "type": "checkout.session.completed",
               "data": {
                 "object": {
                   "id": "{{checkout.StripeSessionId}}",
+                  "object": "checkout.session",
                   "payment_intent": "pi_rev_{{Guid.NewGuid():N}}",
                   "payment_status": "paid",
                   "amount_total": {{amountCents}},
@@ -104,6 +107,9 @@ public sealed class ReviewsEndpointsTests(ApiFixture api)
         webhookReq.Headers.Add("Stripe-Signature", api.PaymentGateway.BuildValidStripeSignature(payload));
         var webhookRes = await api.CreateClient().SendAsync(webhookReq);
         Assert.Equal(HttpStatusCode.OK, webhookRes.StatusCode);
+
+        var paidOrder = await reviewerClient.GetFromJsonAsync<OrderDetailDto>($"/api/v1/orders/{order.Id}");
+        Assert.Equal("Paid", paidOrder!.PaymentStatus);
 
         // Before handover/return, reviewer is still not eligible (reservation is Confirmed, not Completed)
         var beforeCompletion = await reviewerClient.GetFromJsonAsync<ModelReviewsDto>(
