@@ -1,8 +1,10 @@
+using AutoRent.Application.Abstractions;
 using AutoRent.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Testcontainers.PostgreSql;
 
 namespace AutoRent.IntegrationTests.Infrastructure;
@@ -17,6 +19,7 @@ public sealed class ApiFixture : IAsyncLifetime
     // Generated per test run: no credentials or keys live in the repository.
     public string AdminPassword { get; } = NewSecret();
     public string UserPassword { get; } = NewSecret();
+    public FakePaymentGateway PaymentGateway { get; } = new($"whsec_test_{NewSecret()}");
     private readonly string _signingKey = NewSecret() + NewSecret();
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
@@ -47,8 +50,18 @@ public sealed class ApiFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("Database__MigrateOnStartup", "true");
         Environment.SetEnvironmentVariable("Database__SeedDevelopmentData", "true");
         Environment.SetEnvironmentVariable("RateLimiting__AuthPermitPerMinute", "10000");
+        Environment.SetEnvironmentVariable("STRIPE_SECRET_KEY", $"sk_test_{NewSecret()}");
+        Environment.SetEnvironmentVariable("STRIPE_WEBHOOK_SECRET", PaymentGateway.WebhookSecret);
 
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Testing"));
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing");
+            b.ConfigureServices(services =>
+            {
+                services.RemoveAll<IPaymentGateway>();
+                services.AddSingleton<IPaymentGateway>(PaymentGateway);
+            });
+        });
         _ = _factory.Server; // start the host now, so the migration runs once here
     }
 
