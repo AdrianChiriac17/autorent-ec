@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<CartService>();
         services.AddScoped<CheckoutService>();
         services.AddScoped<OrderService>();
+        services.AddScoped<PaymentService>();
         services.AddScoped<UserAccessService>();
         services.AddScoped<UserAdminService>();
         services.AddScoped<CarFilterService>();
