@@ -7,6 +7,9 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        services.AddScoped<AdminDashboardService>();
+        services.AddScoped<AdminFleetService>();
+        services.AddScoped<AdminOrderService>();
         services.AddScoped<AuthService>();
         services.AddScoped<AvailabilityService>();
         services.AddScoped<CartService>();

@@ -19,8 +19,21 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `POST` | `/auth/logout` | Active user | `204` | Ends the session on the client. Tokens are stateless, so the client must discard the token; it stays valid until it expires. |
 | `GET` | `/auth/me` | Active user | `200` `UserProfile` | The current user's profile. |
 | `PUT` | `/users/me` | Active user | `200` `UserProfile` | Update the current user's name, phone, embedded address, and optionally password. |
+| `GET` | `/admin/dashboard` | Admin | `200` `AdminDashboardDto` | Live sales, fleet, counter handovers/returns (next 7 days), 8-week revenue breakdown, and top earning models. |
 | `GET` | `/admin/users?page=1&pageSize=20&search=` | Admin | `200` `PagedResult<AdminUser>` | List users, optionally filtered by name or email. `pageSize` is at most 100. |
 | `PATCH` | `/admin/users/{id}` | Admin | `200` `AdminUser` | Body `{ "isAdmin"?: bool, "isAccountActive"?: bool }`. An admin cannot demote or suspend themselves. |
+| `GET` | `/admin/orders?page=1&pageSize=20&status=&search=` | Admin | `200` `PagedResult<AdminOrderSummaryDto>` | List all orders with status filter and search by order number, customer name/email, or car license plate (`pageSize` ≤ 50). |
+| `PATCH` | `/admin/orders/{id}/status` | Admin | `200` `AdminOrderSummaryDto` | Body `{ "status": "Shipped" \| "Delivered" \| "Cancelled" }`. Enforces legal transitions (`Paid → Shipped` sets reservation `Active`, `Shipped → Delivered` sets `Completed`, `New/Paid → Cancelled` releases holds). Never allows manually marking an order `Paid`. |
+| `GET` / `POST` | `/admin/car-brands` | Admin | `200` / `201` `AdminCarBrandDto` | List all brands (with model counts) or create a new brand. |
+| `GET` / `POST` | `/admin/car-models` | Admin | `200` / `201` `AdminCarModelDto` | List all models (including inactive) with images & model-priced `CarFeatures`, or create a model. |
+| `PUT` | `/admin/car-models/{id}` | Admin | `200` `AdminCarModelDto` | Update model metadata and sync model `CarFeatures` (blocks removing features currently fitted on cars). |
+| `PATCH` | `/admin/car-models/{id}/active` | Admin | `200` `AdminCarModelDto` | Toggle model visibility in the public catalog (`isActive`). |
+| `POST` | `/admin/car-models/{id}/images` | Admin | `201` `AdminCarModelImageDto` | `multipart/form-data` (`file`, optional `isPrimary`). Validates JPEG/PNG/WebP via magic bytes (≤ 5 MB) and uploads to Supabase Storage (or local fallback). |
+| `PATCH` / `DELETE` | `/admin/car-models/{id}/images/{imageId}[/primary]` | Admin | `200` / `204` | Promote an image to primary or delete it (promoting next image and removing object from storage). |
+| `GET` / `POST` / `PUT` | `/admin/cars[/{id}]` | Admin | `200` / `201` `AdminCarDto` | List/create/update concrete physical cars, enforcing unique VIN/plate and `UniquePerCar` feature exclusivity. |
+| `PATCH` | `/admin/cars/{id}/status` | Admin | `200` `AdminCarDto` | Quick status transition (`Available`, `InMaintenance`, `Retired`). |
+| `GET` / `POST` / `DELETE` | `/admin/cars/{carId}/maintenance-blocks[/{blockId}]` | Admin | `200` / `201` / `204` | Manage maintenance windows per car (blocks overlap with `Confirmed`/`Active` reservations). |
+| `GET` / `POST` / `PUT` | `/admin/extra-options[/{id}]` | Admin | `200` / `201` `AdminExtraOptionDto` | Manage global rental add-ons (`Fixed` / `PerDay`, active toggle). |
 | `GET` | `/cart` | Active user | `200` `Cart` | Persistent cart with server-recalculated totals, availability flags, and active `availableExtraOptions`. |
 | `POST` | `/cart/items` | Active user | `201` `Cart` | Add one concrete `carId` + `[startDate, endDate)` + optional `extraOptionIds`. Max 3 items per cart. |
 | `PUT` | `/cart/items/{id}` | Owner | `200` `Cart` | Update rental dates and/or selected `extraOptionIds` on a cart item. |
@@ -119,7 +132,7 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` / `availability.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
 | 409 | `payment.already_paid` / `availability.already_confirmed` | Order has already been paid or already has confirmed reservations. |
 | 422 | `auth.current_password_invalid` | `currentPassword` on `PUT /users/me` did not match the stored password. |
-| 422 | `admin.self_lockout` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, empty cart at checkout, or non-cancellable order status). |
+| 422 | `admin.self_lockout` / `admin.payment_webhook_only` / `admin.invalid_order_transition` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, manual `Paid` transition, illegal order status transition, empty cart at checkout, or non-cancellable order status). |
 | 422 | `payment.order_not_payable` / `payment.amount_mismatch` / `payment.currency_mismatch` / `payment.stripe_not_configured` / `payment.live_key_forbidden` | Order is not payable, webhook amount/currency mismatch, or invalid Stripe Test Mode configuration. |
 | 429 | `auth.rate_limited` | Too many login/register attempts from one IP (default 10 per minute). |
 | 500 | `server.error` | Unexpected error. No internal details are returned. |
