@@ -3,6 +3,7 @@ using AutoRent.Infrastructure.Authentication;
 using AutoRent.Infrastructure.Payments;
 using AutoRent.Infrastructure.Persistence;
 using AutoRent.Infrastructure.Persistence.Seed;
+using AutoRent.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,27 @@ public static class DependencyInjection
         var stripeOptions = StripeOptions.FromConfiguration(configuration);
         services.AddSingleton(stripeOptions);
         services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
+
+        var storageOptions = StorageOptions.FromConfiguration(configuration);
+        services.AddSingleton(storageOptions);
+        if (storageOptions.IsSupabaseConfigured)
+        {
+            services.AddSingleton<IImageStorage>(sp =>
+            {
+                var client = new HttpClient(new SocketsHttpHandler
+                {
+                    PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                })
+                {
+                    Timeout = TimeSpan.FromSeconds(30),
+                };
+                return new SupabaseImageStorage(client, sp.GetRequiredService<StorageOptions>());
+            });
+        }
+        else
+        {
+            services.AddSingleton<IImageStorage, LocalImageStorage>();
+        }
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
