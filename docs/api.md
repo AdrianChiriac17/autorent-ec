@@ -21,6 +21,8 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `PUT` | `/users/me` | Active user | `200` `UserProfile` | Update the current user's name, phone, embedded address, and optionally password. |
 | `GET` | `/admin/users?page=1&pageSize=20&search=` | Admin | `200` `PagedResult<AdminUser>` | List users, optionally filtered by name or email. `pageSize` is at most 100. |
 | `PATCH` | `/admin/users/{id}` | Admin | `200` `AdminUser` | Body `{ "isAdmin"?: bool, "isAccountActive"?: bool }`. An admin cannot demote or suspend themselves. |
+| `GET` | `/admin/orders?page=1&pageSize=20&status=&search=` | Admin | `200` `PagedResult<AdminOrderSummaryDto>` | List all orders with status filter and search by order number, customer name/email, or car license plate (`pageSize` ≤ 50). |
+| `PATCH` | `/admin/orders/{id}/status` | Admin | `200` `AdminOrderSummaryDto` | Body `{ "status": "Shipped" \| "Delivered" \| "Cancelled" }`. Enforces legal transitions (`Paid → Shipped` sets reservation `Active`, `Shipped → Delivered` sets `Completed`, `New/Paid → Cancelled` releases holds). Never allows manually marking an order `Paid`. |
 | `GET` | `/cart` | Active user | `200` `Cart` | Persistent cart with server-recalculated totals, availability flags, and active `availableExtraOptions`. |
 | `POST` | `/cart/items` | Active user | `201` `Cart` | Add one concrete `carId` + `[startDate, endDate)` + optional `extraOptionIds`. Max 3 items per cart. |
 | `PUT` | `/cart/items/{id}` | Owner | `200` `Cart` | Update rental dates and/or selected `extraOptionIds` on a cart item. |
@@ -119,7 +121,7 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` / `availability.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
 | 409 | `payment.already_paid` / `availability.already_confirmed` | Order has already been paid or already has confirmed reservations. |
 | 422 | `auth.current_password_invalid` | `currentPassword` on `PUT /users/me` did not match the stored password. |
-| 422 | `admin.self_lockout` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, empty cart at checkout, or non-cancellable order status). |
+| 422 | `admin.self_lockout` / `admin.payment_webhook_only` / `admin.invalid_order_transition` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, manual `Paid` transition, illegal order status transition, empty cart at checkout, or non-cancellable order status). |
 | 422 | `payment.order_not_payable` / `payment.amount_mismatch` / `payment.currency_mismatch` / `payment.stripe_not_configured` / `payment.live_key_forbidden` | Order is not payable, webhook amount/currency mismatch, or invalid Stripe Test Mode configuration. |
 | 429 | `auth.rate_limited` | Too many login/register attempts from one IP (default 10 per minute). |
 | 500 | `server.error` | Unexpected error. No internal details are returned. |
