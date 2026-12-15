@@ -9,7 +9,8 @@ Online car rental store for Craiova, built for the E-Commerce course (2026–202
 | Area | Technology |
 |---|---|
 | Backend | ASP.NET Core Web API (.NET 10), EF Core 10 + Npgsql |
-| Database | PostgreSQL 17 (Docker Compose for local development) |
+| Database | PostgreSQL 17 on Supabase (Testcontainers PostgreSQL 17 for automated tests) |
+| Storage | Supabase Storage (`car-images` bucket) with local disk fallback (`wwwroot/uploads`) |
 | Auth | Custom users, BCrypt password hashing, JWT Bearer |
 | Frontend | React 19 + TypeScript + Vite + Tailwind CSS, React Router |
 | Payments | Stripe Test Mode (Checkout Sessions + signed webhooks) |
@@ -17,11 +18,10 @@ Online car rental store for Craiova, built for the E-Commerce course (2026–202
 
 ## Run it locally
 
-**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js 22+](https://nodejs.org), [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js 22+](https://nodejs.org), a Supabase project (PostgreSQL 17 + `car-images` Storage bucket), and [Docker Desktop](https://www.docker.com/products/docker-desktop/) *(only needed for running backend integration tests)*.
 
 ```bash
-cp .env.example .env                       # then set your own passwords and JWT key in .env
-docker compose up -d                       # PostgreSQL 17 on localhost:5432
+cp .env.example .env                       # fill in Supabase, JWT, Seed and Stripe Test Mode values
 dotnet run --project backend/AutoRent.Api  # API on http://localhost:5000 (applies migrations + seed)
 npm --prefix frontend install
 npm --prefix frontend run dev              # web app on http://localhost:5173
@@ -67,6 +67,13 @@ stripe listen \
 4. Test in Stripe Checkout with Stripe's official test cards:
    - **Success:** `4242 4242 4242 4242` (any future expiry + 3-digit CVC) → webhook marks the order `Paid` and confirms the reservation.
    - **Declined:** `4000 0000 0000 0002` → order stays `Unpaid` and the car hold is released.
+
+### Supabase (PostgreSQL & image storage)
+
+1. In your Supabase Dashboard, open **Connect → Session pooler** (port `5432`, IPv4-compatible) and set `ConnectionStrings__AutoRent` in `.env` with `SSL Mode=Require`.
+2. In **Project Settings → API Keys**, copy your server-side secret key (`sb_secret_...`) into `SUPABASE_SECRET_KEY` and set `SUPABASE_URL` + `SUPABASE_STORAGE_BUCKET=car-images`.
+3. When `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are configured, uploaded car images are stored in the public `car-images` bucket; otherwise the API falls back to `backend/AutoRent.Api/wwwroot/uploads/` (e.g. in CI/tests).
+4. Backend integration tests (`dotnet test`) always spin up an isolated Testcontainers PostgreSQL 17 instance and never touch your Supabase database.
 
 ## Tests
 
