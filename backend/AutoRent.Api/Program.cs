@@ -4,6 +4,8 @@ using AutoRent.Application;
 using AutoRent.Infrastructure;
 using AutoRent.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
+using Scalar.AspNetCore;
 
 // Local development: pick up the repository's .env (real environment variables take precedence).
 DotEnvFile.LoadNearest();
@@ -20,7 +22,26 @@ builder.Services
     .AddAuthRateLimiting(config)
     .AddFrontendCors(config)
     .AddApiControllers()
-    .AddOpenApi();
+    .AddOpenApi(options =>
+    {
+        options.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info.Title = "AutoRent Craiova API";
+            document.Info.Version = "v1";
+
+            document.Components ??= new OpenApiComponents();
+            document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+            document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+            {
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                Description = "Paste the accessToken returned by POST /api/v1/auth/login or /register.",
+            };
+
+            return Task.CompletedTask;
+        });
+    });
 
 var app = builder.Build();
 
@@ -37,6 +58,11 @@ app.UseStatusCodePages();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.MapScalarApiReference(options =>
+    {
+        options.WithTitle("AutoRent Craiova API")
+            .AddPreferredSecuritySchemes("Bearer");
+    });
 }
 
 app.UseCors(ApiServiceExtensions.FrontendCorsPolicy);

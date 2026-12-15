@@ -1,6 +1,6 @@
 # AutoRent API — implemented endpoints
 
-Base URL: `/api/v1`. JSON uses camelCase. Timestamps are ISO 8601 UTC. The OpenAPI document is served at `/openapi/v1.json` in Development.
+Base URL: `/api/v1`. JSON uses camelCase. Timestamps are ISO 8601 UTC. In Development, the OpenAPI document is served at `/openapi/v1.json` and the interactive Scalar API UI is at `/scalar/v1`.
 
 This file lists only the routes that exist in the code. The full planned route list is in [DEVELOPMENT_SPEC.md §6](DEVELOPMENT_SPEC.md#6-api-conventions-and-proposed-endpoints).
 
