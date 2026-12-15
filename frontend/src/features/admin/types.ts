@@ -50,3 +50,122 @@ export type AdminOrderSummary = {
   allowedNextStatuses: OrderStatusValue[]
   items: AdminOrderItem[]
 }
+
+export type AdminCarBrand = {
+  id: number
+  name: string
+  modelCount: number
+}
+
+export type FeatureDefinitionOption = {
+  id: number
+  name: string
+  featureGroup: string
+  uniquePerCar: boolean
+}
+
+export type AdminCarModelImage = {
+  id: number
+  imageUrl: string
+  sortOrder: number
+  isPrimary: boolean
+}
+
+export type AdminCarModelFeature = {
+  carFeatureId: number
+  featureDefinitionId: number
+  name: string
+  featureGroup: string
+  uniquePerCar: boolean
+  extraPricePerDay: number
+}
+
+export type AdminCarModel = {
+  id: number
+  carBrandId: number
+  brandName: string
+  name: string
+  modelYear: number
+  seats: number
+  basePricePerDay: number
+  description: string | null
+  isActive: boolean
+  carCount: number
+  images: AdminCarModelImage[]
+  features: AdminCarModelFeature[]
+}
+
+export type UpsertCarModelRequest = {
+  carBrandId: number
+  name: string
+  modelYear: number
+  seats: number
+  basePricePerDay: number
+  description: string | null
+  isActive: boolean
+  features: { featureDefinitionId: number; extraPricePerDay: number }[]
+}
+
+export type AdminCarStatus = 'Available' | 'InMaintenance' | 'Retired'
+
+export type AdminCarFeature = {
+  carFeatureId: number
+  featureDefinitionId: number
+  name: string
+  featureGroup: string
+  extraPricePerDay: number
+}
+
+export type AdminCar = {
+  id: number
+  carModelId: number
+  brandName: string
+  modelName: string
+  modelYear: number
+  vin: string
+  licensePlate: string
+  status: AdminCarStatus
+  isActive: boolean
+  dailyRate: number
+  features: AdminCarFeature[]
+  upcomingMaintenanceCount: number
+}
+
+export type CreateCarRequest = {
+  carModelId: number
+  vin: string
+  licensePlate: string
+  status: AdminCarStatus
+  carFeatureIds: number[]
+}
+
+export type UpdateCarRequest = {
+  vin: string
+  licensePlate: string
+  status: AdminCarStatus
+  isActive: boolean
+  carFeatureIds: number[]
+}
+
+export type AdminMaintenanceBlock = {
+  id: number
+  carId: number
+  startDate: string
+  endDate: string
+  reason: string | null
+}
+
+export type AdminExtraOption = {
+  id: number
+  name: string
+  price: number
+  pricingType: 'Fixed' | 'PerDay'
+  isActive: boolean
+}
+
+export type UpsertExtraOptionRequest = {
+  name: string
+  price: number
+  pricingType: 'Fixed' | 'PerDay'
+  isActive: boolean
+}
