@@ -20,6 +20,7 @@ public sealed class ApiFixture : IAsyncLifetime
     public string AdminPassword { get; } = NewSecret();
     public string UserPassword { get; } = NewSecret();
     public FakePaymentGateway PaymentGateway { get; } = new($"whsec_test_{NewSecret()}");
+    public FakeEmailSender EmailSender { get; } = new();
     private readonly string _signingKey = NewSecret() + NewSecret();
     private readonly string _uploadsDir = Path.Combine(Path.GetTempPath(), $"autorent-it-uploads-{NewSecret()}");
 
@@ -55,6 +56,9 @@ public sealed class ApiFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("STRIPE_WEBHOOK_SECRET", PaymentGateway.WebhookSecret);
         Environment.SetEnvironmentVariable("SUPABASE_URL", string.Empty);
         Environment.SetEnvironmentVariable("SUPABASE_SECRET_KEY", string.Empty);
+        Environment.SetEnvironmentVariable("SMTP_HOST", string.Empty);
+        Environment.SetEnvironmentVariable("SMTP_USERNAME", string.Empty);
+        Environment.SetEnvironmentVariable("SMTP_PASSWORD", string.Empty);
         Environment.SetEnvironmentVariable("Storage__LocalRoot", _uploadsDir);
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -64,6 +68,8 @@ public sealed class ApiFixture : IAsyncLifetime
             {
                 services.RemoveAll<IPaymentGateway>();
                 services.AddSingleton<IPaymentGateway>(PaymentGateway);
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(EmailSender);
             });
         });
         _ = _factory.Server; // start the host now, so the migration runs once here

@@ -4,10 +4,14 @@ using AutoRent.Application.DTOs.Orders;
 using AutoRent.Domain.Entities;
 using AutoRent.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AutoRent.Application.Services;
 
-public sealed class OrderService(IAutoRentDbContextProvider dbProvider)
+public sealed class OrderService(
+    IAutoRentDbContextProvider dbProvider,
+    IEmailSender emailSender,
+    ILogger<OrderService> logger)
 {
     public const int MaxPageSize = 50;
 
@@ -109,6 +113,18 @@ public sealed class OrderService(IAutoRentDbContextProvider dbProvider)
         }
 
         await db.SaveChangesAsync(ct);
+
+        try
+        {
+            await emailSender.SendAsync(
+                OrderEmailComposer.OrderCancelled(order.User.Email, order.User.FullName, order),
+                ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Failed to send order cancellation email for {OrderNumber}.", order.OrderNumber);
+        }
+
         return MapToDetail(order);
     }
 
@@ -197,6 +213,7 @@ public sealed class OrderService(IAutoRentDbContextProvider dbProvider)
 
     private static IQueryable<Order> IncludeOrderGraph(IQueryable<Order> query) =>
         query
+            .Include(o => o.User)
             .Include(o => o.PickupLocation)
             .Include(o => o.Items)
                 .ThenInclude(i => i.Car)

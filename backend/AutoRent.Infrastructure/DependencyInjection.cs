@@ -1,5 +1,6 @@
 using AutoRent.Application.Abstractions;
 using AutoRent.Infrastructure.Authentication;
+using AutoRent.Infrastructure.Email;
 using AutoRent.Infrastructure.Payments;
 using AutoRent.Infrastructure.Persistence;
 using AutoRent.Infrastructure.Persistence.Seed;
@@ -53,6 +54,17 @@ public static class DependencyInjection
         else
         {
             services.AddSingleton<IImageStorage, LocalImageStorage>();
+        }
+
+        var emailOptions = EmailOptions.FromConfiguration(configuration);
+        services.AddSingleton(emailOptions);
+        if (emailOptions.IsConfigured)
+        {
+            services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        }
+        else
+        {
+            services.AddSingleton<IEmailSender, NoOpEmailSender>();
         }
 
         services.AddSingleton(TimeProvider.System);

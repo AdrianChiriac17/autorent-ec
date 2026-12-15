@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { Alert } from '../../../components/Alert'
 import { KeyDots } from '../../../components/KeyDots'
 import { KeyTag } from '../../../components/KeyTag'
 import { Spinner } from '../../../components/Spinner'
 import { ApiError } from '../../../lib/http'
+import { useAuth } from '../../auth/hooks/useAuth'
+import { formatShortDate } from '../../cart/utils/format'
 import { catalogApi } from '../../catalog/api/catalogApi'
 import type { CarModelDetail, CarSummary, FeatureDefinition } from '../../catalog/types'
 import { calculateRentalDays, carryDateQuery, localInputToIsoUtc, parseFeatureIdList } from '../../catalog/utils/dates'
+import { reviewsApi } from '../../reviews/api/reviewsApi'
+import type { ModelReviewsResponse } from '../../reviews/types'
 import { FeatureFilterSidebar } from '../components/FeatureFilterSidebar'
 
 type ModelState =
@@ -24,6 +28,7 @@ export function ModelPage() {
   const { id } = useParams<{ id: string }>()
   const modelId = Number(id)
   const [params, setParams] = useSearchParams()
+  const { state: auth } = useAuth()
 
   const startDate = params.get('startDate') ?? ''
   const endDate = params.get('endDate') ?? ''
@@ -32,6 +37,14 @@ export function ModelPage() {
   const [loadedModel, setLoadedModel] = useState<{ key: string; state: Exclude<ModelState, { status: 'loading' }> } | null>(null)
   const [loadedCars, setLoadedCars] = useState<{ key: string; state: Exclude<CarsState, { status: 'loading' }> } | null>(null)
   const [imageSelection, setImageSelection] = useState<{ modelKey: string; index: number }>({ modelKey: '', index: 0 })
+
+  const [reviewPage, setReviewPage] = useState(1)
+  const [reviewsData, setReviewsData] = useState<ModelReviewsResponse | null>(null)
+  const [reviewsError, setReviewsError] = useState<string | null>(null)
+  const [rating, setRating] = useState(5)
+  const [comment, setComment] = useState('')
+  const [submittingReview, setSubmittingReview] = useState(false)
+  const [submitReviewError, setSubmitReviewError] = useState<string | null>(null)
 
   const validModelId = Number.isInteger(modelId) && modelId > 0
   const dateRangeValid = !startDate || !endDate || startDate < endDate
@@ -91,6 +104,47 @@ export function ModelPage() {
     return () => controller.abort()
   }, [modelId, validModelId, selectedFeatureIds, isoStart, isoEnd, dateRangeValid, carsKey])
 
+  useEffect(() => {
+    if (!validModelId) {
+      return
+    }
+
+    const controller = new AbortController()
+    reviewsApi
+      .listForModel(modelId, { page: reviewPage, pageSize: 10 }, controller.signal)
+      .then((data) => {
+        setReviewsData(data)
+        setReviewsError(null)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setReviewsError(err instanceof ApiError ? err.message : 'Could not load reviews.')
+      })
+
+    return () => controller.abort()
+  }, [modelId, validModelId, reviewPage, auth.status])
+
+  async function handleReviewSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!validModelId) return
+    setSubmittingReview(true)
+    setSubmitReviewError(null)
+    try {
+      await reviewsApi.createForModel(modelId, {
+        rating,
+        comment: comment.trim() || null,
+      })
+      setComment('')
+      setReviewPage(1)
+      const refreshed = await reviewsApi.listForModel(modelId, { page: 1, pageSize: 10 })
+      setReviewsData(refreshed)
+    } catch (err: unknown) {
+      setSubmitReviewError(err instanceof ApiError ? err.message : 'Could not submit your review.')
+    } finally {
+      setSubmittingReview(false)
+    }
+  }
+
   const modelState: ModelState = !validModelId
     ? { status: 'error', message: 'Invalid model identifier.' }
     : !dateRangeValid
@@ -146,6 +200,8 @@ export function ModelPage() {
   const availableDefinitionIds = new Set(model.availableFeatures.map((f) => f.featureDefinitionId))
   const rentalDays = startDate && endDate ? calculateRentalDays(startDate, endDate) : 0
   const dateQuery = carryDateQuery(startDate, endDate)
+  const displayRating = reviewsData ? reviewsData.averageRating : model.averageRating
+  const displayReviewCount = reviewsData ? reviewsData.reviewCount : model.reviewCount
 
   return (
     <div className="page" style={{ paddingBottom: 0 }}>
@@ -186,13 +242,14 @@ export function ModelPage() {
             </h1>
             <p className="muted" style={{ marginTop: 8 }}>
               {model.seats} seats.
-              {model.averageRating !== null && (
+              {displayRating !== null && (
                 <>
                   {' '}
                   <span className="stars" aria-hidden="true">
                     ★
                   </span>{' '}
-                  {model.averageRating.toFixed(1)} from {model.reviewCount} reviews.
+                  {displayRating.toFixed(1)} from {displayReviewCount}{' '}
+                  {displayReviewCount === 1 ? 'review' : 'reviews'}.
                 </>
               )}
             </p>
@@ -324,8 +381,8 @@ export function ModelPage() {
         </section>
       )}
 
-      {model.availableFeatures.length > 0 && (
-        <div className="wrap" style={{ paddingBottom: 72 }}>
+      <div className="wrap" style={{ paddingBottom: 72 }}>
+        {model.availableFeatures.length > 0 && (
           <section className="band" style={{ maxWidth: 720 }}>
             <h2>What can be fitted to a {model.name}</h2>
             <div className="slip slip--pad">
@@ -345,8 +402,137 @@ export function ModelPage() {
             </div>
             <p className="fine">Equipment is fixed per car. You choose a car that already has what you want.</p>
           </section>
-        </div>
-      )}
+        )}
+
+        <section className="band" style={{ maxWidth: 720 }} aria-labelledby="reviews-heading">
+          <div className="row row--between" style={{ marginBottom: 14 }}>
+            <h2 id="reviews-heading" style={{ margin: 0 }}>
+              Customer reviews
+            </h2>
+            {displayRating !== null && (
+              <span className="muted">
+                <span className="stars" aria-hidden="true">
+                  ★
+                </span>{' '}
+                {displayRating.toFixed(1)} ({displayReviewCount}{' '}
+                {displayReviewCount === 1 ? 'verified rental' : 'verified rentals'})
+              </span>
+            )}
+          </div>
+
+          {reviewsData?.canReview && (
+            <form className="slip slip--pad stack" style={{ marginBottom: 18 }} onSubmit={(e) => void handleReviewSubmit(e)}>
+              <h3 style={{ margin: 0 }}>Leave a review</h3>
+              <p className="muted" style={{ margin: 0 }}>
+                You completed a rental for {model.brandName} {model.name}. Share how it drove.
+              </p>
+              {submitReviewError && <Alert>{submitReviewError}</Alert>}
+              <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend>Rating</legend>
+                <div className="starpick">
+                  {[5, 4, 3, 2, 1].map((value) => (
+                    <span key={value}>
+                      <input
+                        id={`rate-${value}`}
+                        type="radio"
+                        name="rating"
+                        value={value}
+                        checked={rating === value}
+                        onChange={() => setRating(value)}
+                      />
+                      <label htmlFor={`rate-${value}`} aria-label={`${value} ${value === 1 ? 'star' : 'stars'}`}>
+                        ★
+                      </label>
+                    </span>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="review-comment">Comment (optional)</label>
+                <textarea
+                  id="review-comment"
+                  className="input"
+                  rows={3}
+                  maxLength={2000}
+                  placeholder="Condition of the car, pick-up speed, comfort..."
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                />
+              </div>
+              <div>
+                <button type="submit" className="btn btn--primary" disabled={submittingReview}>
+                  {submittingReview ? 'Submitting…' : 'Submit review'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {reviewsData?.hasReviewed && (
+            <p className="fine" style={{ marginBottom: 14 }}>
+              Thank you — your verified review for {model.brandName} {model.name} is published below.
+            </p>
+          )}
+
+          {auth.status === 'authenticated' && reviewsData && !reviewsData.canReview && !reviewsData.hasReviewed && (
+            <p className="fine" style={{ marginBottom: 14 }}>
+              Reviews unlock automatically once you complete a rental for a {model.name}.
+            </p>
+          )}
+
+          {reviewsError && <Alert>{reviewsError}</Alert>}
+
+          {reviewsData && reviewsData.items.length === 0 ? (
+            <div className="slip slip--pad">
+              <p className="muted" style={{ margin: 0 }}>
+                No customer reviews yet for {model.brandName} {model.name}.
+              </p>
+            </div>
+          ) : (
+            reviewsData && (
+              <div className="slip slip--pad">
+                {reviewsData.items.map((review) => (
+                  <article key={review.id} className="review">
+                    <div className="row row--between">
+                      <b>{review.authorName}</b>
+                      <span className="muted">{formatShortDate(review.rentalEndDate)}</span>
+                    </div>
+                    <p style={{ margin: '4px 0' }}>
+                      <span className="stars" aria-label={`${review.rating} of 5 stars`}>
+                        {'★'.repeat(review.rating)}
+                        {'☆'.repeat(5 - review.rating)}
+                      </span>
+                    </p>
+                    {review.comment && <p style={{ margin: 0 }}>{review.comment}</p>}
+                  </article>
+                ))}
+                {reviewsData.totalPages > 1 && (
+                  <nav aria-label="Reviews pagination" className="pager">
+                    <span className="muted">
+                      Page {reviewsData.page} of {reviewsData.totalPages}
+                    </span>
+                    <div className="row">
+                      <button
+                        type="button"
+                        disabled={reviewPage <= 1}
+                        onClick={() => setReviewPage((p) => p - 1)}
+                      >
+                        ← Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reviewPage >= reviewsData.totalPages}
+                        onClick={() => setReviewPage((p) => p + 1)}
+                      >
+                        Next →
+                      </button>
+                    </div>
+                  </nav>
+                )}
+              </div>
+            )
+          )}
+        </section>
+      </div>
     </div>
   )
 }

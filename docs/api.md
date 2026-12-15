@@ -34,6 +34,8 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `PATCH` | `/admin/cars/{id}/status` | Admin | `200` `AdminCarDto` | Quick status transition (`Available`, `InMaintenance`, `Retired`). |
 | `GET` / `POST` / `DELETE` | `/admin/cars/{carId}/maintenance-blocks[/{blockId}]` | Admin | `200` / `201` / `204` | Manage maintenance windows per car (blocks overlap with `Confirmed`/`Active` reservations). |
 | `GET` / `POST` / `PUT` | `/admin/extra-options[/{id}]` | Admin | `200` / `201` `AdminExtraOptionDto` | Manage global rental add-ons (`Fixed` / `PerDay`, active toggle). |
+| `GET` | `/admin/reviews?page=1&pageSize=20&isHidden=&search=` | Admin | `200` `PagedResult<AdminReviewDto>` | List customer reviews with visibility filter and search (`pageSize` ≤ 50). |
+| `PATCH` | `/admin/reviews/{id}/visibility` | Admin | `200` `AdminReviewDto` | Body `{ "isHidden": bool }`. Hides or restores a customer review on the public model page. |
 | `GET` | `/cart` | Active user | `200` `Cart` | Persistent cart with server-recalculated totals, availability flags, and active `availableExtraOptions`. |
 | `POST` | `/cart/items` | Active user | `201` `Cart` | Add one concrete `carId` + `[startDate, endDate)` + optional `extraOptionIds`. Max 3 items per cart. |
 | `PUT` | `/cart/items/{id}` | Owner | `200` `Cart` | Update rental dates and/or selected `extraOptionIds` on a cart item. |
@@ -60,6 +62,8 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
 | `GET` | `/car-brands` | Public | `200` `CarBrandDto[]` | Active brands with active model counts. |
 | `GET` | `/car-models` | Public | `200` `PagedResult<CarModelSummaryDto>` | Paginated models (`pageSize` 1–24, default 12). Supports `search`, `brandId`, `minPrice`, `maxPrice`, `seats`, `startDate`, `endDate`, `onlyAvailable`, `featureIds` (comma-separated or repeated), and `sort` (`nameAsc`, `priceAsc`, `priceDesc`, `newest`). |
 | `GET` | `/car-models/{id}` | Public | `200` `CarModelDetailDto` | Model details, ordered `CarModelImages` (`SortOrder`, `IsPrimary`), model-priced `CarFeatures`, availability count for optional `[startDate, endDate)`, and review aggregates. |
+| `GET` | `/car-models/{id}/reviews?page=1&pageSize=10` | Public (optional auth) | `200` `ModelReviewsDto` | Paginated visible (`isHidden = false`) reviews for a model, average rating, and caller eligibility (`canReview`, `hasReviewed`). |
+| `POST` | `/car-models/{id}/reviews` | Active user | `201` `ReviewDto` | Submit a 1–5 star review + optional comment for a model. Requires a `Completed` reservation for that model and allows at most 1 review per user/model. |
 | `GET` | `/feature-definitions` | Public | `200` `FeatureDefinitionDto[]` | Global feature definitions grouped by `FeatureGroup` (`Engine`, `Transmission`, `Comfort`, `Assistance`) with `uniquePerCar` flags. |
 | `GET` | `/cars` | Public | `200` `CarSummaryDto[]` | Concrete cars filtered by optional `carModelId`, global `featureIds` (AND semantics; rejects >1 selection in a `uniquePerCar` group with `400`), optional `[startDate, endDate)` (returns `isAvailable` per car), and `onlyAvailable`. |
 | `GET` | `/cars/{id}` | Public | `200` `CarDetailDto` | Concrete car configuration, VIN, plate, ordered model gallery, calculated `dailyRate`, and availability for optional `[startDate, endDate)`. |
@@ -97,6 +101,10 @@ Send the access token as `Authorization: Bearer <token>`. Tokens are JWTs that l
   "licensePlate": "DJ-02-ARC", "status": "Available", "basePricePerDay": 150.00, "dailyRate": 223.00,
   "isAvailable": true, "primaryImageUrl": "https://…", "features": [InstalledFeatureDto] }
 
+// ModelReviewsDto
+{ "items": [{ "id": 9, "carModelId": 1, "authorName": "Ana Popescu", "rating": 5, "comment": "…", "rentalEndDate": "2026-12-01T10:00:00+00:00" }],
+  "page": 1, "pageSize": 10, "totalCount": 1, "totalPages": 1, "averageRating": 5.0, "reviewCount": 1, "canReview": false, "hasReviewed": true }
+
 // StartPaymentCheckoutResponse
 { "paymentId": 10, "orderId": 4, "orderNumber": "AR-2026-123456",
   "stripeSessionId": "cs_test_…", "checkoutUrl": "https://checkout.stripe.com/…",
@@ -126,18 +134,18 @@ Validation failures add `errors`, keyed by camelCase field name:
 | 400 | `validation.failed` | Request body fails validation. |
 | 400 | `pagination.invalid` / `admin.empty_update` | Invalid paging values, or an empty PATCH body. |
 | 400 | `auth.current_password_required` / `auth.new_password_required` | Only one of `currentPassword` or `newPassword` was supplied on `PUT /users/me`. |
-| 400 | `dates.invalid_range` / `dates.in_past` / `cart.invalid_extra_option` / `orders.invalid_status` | Invalid rental dates, inactive extra option, or unknown status filter. |
+| 400 | `dates.invalid_range` / `dates.in_past` / `cart.invalid_extra_option` / `orders.invalid_status` / `review.invalid_rating` | Invalid rental dates, inactive extra option, unknown status filter, or rating outside 1–5. |
 | 400 | `price_range.invalid` / `sort.invalid` / `dates.invalid` | Invalid catalog price bounds, sort key, or `[startDate, endDate)` interval. |
 | 400 | `filter.invalid_features` / `filter.unknown_feature` / `filter.exclusive_group_conflict` | Malformed/unknown `featureIds`, or >1 feature selected from a `uniquePerCar = true` group (`Engine` / `Transmission`). |
 | 400 | `payment.missing_signature` / `payment.invalid_signature` | Missing or invalid `Stripe-Signature` header on `POST /payments/webhook`. |
 | 401 | `auth.unauthenticated` | Missing, malformed, expired or wrongly signed token. |
 | 401 | `auth.invalid_credentials` | Wrong email or password (the same message for both). |
 | 403 | `auth.account_suspended` | Correct credentials, but the account is suspended. |
-| 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` / `payment.forbidden` | Authenticated, but not allowed (suspended, not an admin, or not the resource owner). |
+| 403 | `auth.forbidden` / `cart.forbidden` / `order.forbidden` / `payment.forbidden` / `review.not_eligible` | Authenticated, but not allowed (suspended, not an admin, not the resource owner, or no completed rental for the model). |
 | 404 | `user.not_found` / `cart.car_not_found` / `cart.item_not_found` / `checkout.pickup_not_found` / `order.not_found` / `payment.order_not_found` | Target auth, cart, checkout, order, or payment resource does not exist. |
-| 404 | `car_model.not_found` / `car.not_found` / `wishlist.car_not_found` | Requested car model, car, or wishlist target car does not exist (or is inactive). |
+| 404 | `car_model.not_found` / `car.not_found` / `wishlist.car_not_found` / `review.not_found` | Requested car model, car, wishlist target car, or review does not exist (or is inactive). |
 | 409 | `auth.email_taken` | The email is already registered (case-insensitive). |
-| 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` / `availability.car_unavailable` | Exceeds 3 cars in cart, overlapping car dates, or car unavailable/in maintenance. |
+| 409 | `cart.max_items_reached` / `cart.duplicate_car_interval` / `cart.car_unavailable` / `checkout.car_unavailable` / `availability.car_unavailable` / `review.already_exists` | Exceeds 3 cars in cart, overlapping car dates, car unavailable/in maintenance, or user already reviewed this model. |
 | 409 | `payment.already_paid` / `availability.already_confirmed` | Order has already been paid or already has confirmed reservations. |
 | 422 | `auth.current_password_invalid` | `currentPassword` on `PUT /users/me` did not match the stored password. |
 | 422 | `admin.self_lockout` / `admin.payment_webhook_only` / `admin.invalid_order_transition` / `checkout.empty_cart` / `order.cannot_cancel` | Violates a business rule (self-lockout, manual `Paid` transition, illegal order status transition, empty cart at checkout, or non-cancellable order status). |
