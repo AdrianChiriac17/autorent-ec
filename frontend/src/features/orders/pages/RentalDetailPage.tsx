@@ -205,12 +205,12 @@ export function RentalDetailPage() {
                     {item.features.length > 0 && (
                       <div>
                         <dt>Installed features</dt>
-                        <dd>{item.features.map((f) => f.name).join(', ')}</dd>
+                        <dd className="lines__wrap">{item.features.map((f) => f.name).join(', ')}</dd>
                       </div>
                     )}
                     <div>
                       <dt>Extras</dt>
-                      <dd>
+                      <dd className="lines__wrap">
                         {item.extraOptions.length > 0
                           ? item.extraOptions.map((e) => `${e.name} (${formatLei(e.totalPrice)})`).join(', ')
                           : 'None'}
