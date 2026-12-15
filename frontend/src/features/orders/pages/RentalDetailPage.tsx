@@ -8,6 +8,7 @@ import { StatusChip } from '../../../components/StatusChip'
 import { ApiError } from '../../../lib/http'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { formatDays, formatLei, formatShortDate, formatShortDateTime, plateToParam } from '../../cart/utils/format'
+import { paymentsApi } from '../../checkout/api/paymentsApi'
 import { ordersApi } from '../api/ordersApi'
 import type { OrderDetail } from '../types'
 import { getOrderStatusDisplay } from '../utils/orderDisplay'
@@ -21,6 +22,8 @@ export function RentalDetailPage() {
   const [loadedForNumber, setLoadedForNumber] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
+  const [startingPayment, setStartingPayment] = useState(false)
+  const [paymentError, setPaymentError] = useState<string | null>(null)
 
   useEffect(() => {
     if (auth.status !== 'authenticated' || !orderNumber) {
@@ -57,6 +60,19 @@ export function RentalDetailPage() {
       setError(err instanceof ApiError ? err.message : 'Could not cancel this order.')
     } finally {
       setCancelling(false)
+    }
+  }
+
+  async function handlePayNow() {
+    if (!order) return
+    setStartingPayment(true)
+    setPaymentError(null)
+    try {
+      const session = await paymentsApi.startCheckout(order.id)
+      paymentsApi.redirectToCheckout(session.checkoutUrl)
+    } catch (err: unknown) {
+      setPaymentError(err instanceof ApiError ? err.message : 'Could not start Stripe Checkout.')
+      setStartingPayment(false)
     }
   }
 
@@ -243,6 +259,23 @@ export function RentalDetailPage() {
               <p className="fine" style={{ margin: 0 }}>
                 {isPaid ? 'Confirmed through Stripe.' : 'Not paid yet.'}
               </p>
+              {!isPaid && order.status === 'New' && (
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--block"
+                    disabled={startingPayment}
+                    onClick={() => void handlePayNow()}
+                  >
+                    {startingPayment ? 'Redirecting to Stripe…' : `Pay ${formatLei(order.totalAmount)} with Stripe`}
+                  </button>
+                  {paymentError && (
+                    <div style={{ marginTop: 10 }}>
+                      <Alert tone="error">{paymentError}</Alert>
+                    </div>
+                  )}
+                </div>
+              )}
               <hr />
               <p style={{ marginBottom: 4 }}>
                 <b>Billing address</b>

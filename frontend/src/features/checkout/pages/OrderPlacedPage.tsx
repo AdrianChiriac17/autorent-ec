@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { Alert } from '../../../components/Alert'
 import { KeyTag } from '../../../components/KeyTag'
 import { Spinner } from '../../../components/Spinner'
@@ -8,16 +8,37 @@ import { useAuth } from '../../auth/hooks/useAuth'
 import { formatLei, formatShortDate, formatShortDateTime } from '../../cart/utils/format'
 import { ordersApi } from '../../orders/api/ordersApi'
 import type { OrderDetail } from '../../orders/types'
+import { paymentsApi } from '../api/paymentsApi'
+
+const WEBHOOK_POLL_INTERVAL_MS = 2000
+const MAX_WEBHOOK_POLL_ATTEMPTS = 6
 
 export function OrderPlacedPage() {
   const { orderNumber } = useParams()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const { state: auth } = useAuth()
   const initialOrder = (location.state as { order?: OrderDetail } | null)?.order ?? null
+  const paymentQuery = searchParams.get('payment')
 
   const [fetchedOrder, setFetchedOrder] = useState<OrderDetail | null>(null)
   const [loadedForNumber, setLoadedForNumber] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [paymentError, setPaymentError] = useState<string | null>(null)
+  const [startingPayment, setStartingPayment] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const fetchOrder = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!orderNumber) return null
+      const data = await ordersApi.getByNumber(orderNumber, signal)
+      setFetchedOrder(data)
+      setError(null)
+      setLoadedForNumber(orderNumber)
+      return data
+    },
+    [orderNumber],
+  )
 
   useEffect(() => {
     if (auth.status !== 'authenticated' || !orderNumber) {
@@ -47,6 +68,67 @@ export function OrderPlacedPage() {
         ? initialOrder
         : null
   const isLoading = auth.status === 'authenticated' && Boolean(orderNumber) && !order && loadedForNumber !== orderNumber
+  const isPaid = order?.paymentStatus === 'Paid'
+  const canPay = Boolean(order && !isPaid && order.status === 'New')
+
+  // When returning from Stripe with ?payment=success, never trust the query string;
+  // gently poll the backend for authoritative webhook confirmation until Paid.
+  useEffect(() => {
+    if (auth.status !== 'authenticated' || !orderNumber || paymentQuery !== 'success' || isPaid) {
+      return
+    }
+
+    let attempts = 0
+    let active = true
+    const controller = new AbortController()
+    const timer = window.setInterval(() => {
+      attempts += 1
+      if (attempts > MAX_WEBHOOK_POLL_ATTEMPTS) {
+        window.clearInterval(timer)
+        return
+      }
+      fetchOrder(controller.signal)
+        .then((updated) => {
+          if (active && updated?.paymentStatus === 'Paid') {
+            window.clearInterval(timer)
+          }
+        })
+        .catch(() => {
+          // Ignore transient polling failures; user can manually refresh.
+        })
+    }, WEBHOOK_POLL_INTERVAL_MS)
+
+    return () => {
+      active = false
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [auth.status, orderNumber, paymentQuery, isPaid, fetchOrder])
+
+  async function handleStartPayment() {
+    if (!order) return
+    setStartingPayment(true)
+    setPaymentError(null)
+    try {
+      const session = await paymentsApi.startCheckout(order.id)
+      paymentsApi.redirectToCheckout(session.checkoutUrl)
+    } catch (err: unknown) {
+      setPaymentError(err instanceof ApiError ? err.message : 'Could not start Stripe Checkout.')
+      setStartingPayment(false)
+    }
+  }
+
+  async function handleRefreshStatus() {
+    setRefreshing(true)
+    setPaymentError(null)
+    try {
+      await fetchOrder()
+    } catch (err: unknown) {
+      setPaymentError(err instanceof ApiError ? err.message : 'Could not refresh payment status.')
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   if (auth.status === 'loading' || isLoading) {
     return (
@@ -64,7 +146,12 @@ export function OrderPlacedPage() {
         <div className="wrap" style={{ maxWidth: 640 }}>
           <div className="slip slip--pad">
             <h1>Log in to view this order</h1>
-            <Link className="btn btn--primary" to="/login" state={{ from: location.pathname }} style={{ marginTop: 12 }}>
+            <Link
+              className="btn btn--primary"
+              to="/login"
+              state={{ from: `${location.pathname}${location.search}` }}
+              style={{ marginTop: 12 }}
+            >
               Log in
             </Link>
           </div>
@@ -88,24 +175,54 @@ export function OrderPlacedPage() {
     )
   }
 
-  const isPaid = order.paymentStatus === 'Paid'
+  const stampLabel = isPaid
+    ? 'Paid'
+    : order.status === 'Cancelled'
+      ? 'Cancelled'
+      : 'Awaiting payment'
 
   return (
     <div className="page">
       <div className="wrap" style={{ maxWidth: 820 }}>
         <p>
           <span className={`stamp ${isPaid ? 'stamp--ok' : 'stamp--no'}`}>
-            {isPaid ? 'Paid' : 'Awaiting payment'}
+            {stampLabel}
           </span>
         </p>
         <h1 style={{ marginTop: 12 }}>
-          {isPaid ? 'Paid. Your keys are waiting.' : 'Order placed. Awaiting card payment.'}
+          {isPaid
+            ? 'Paid. Your keys are waiting.'
+            : order.status === 'Cancelled'
+              ? 'Order cancelled.'
+              : 'Order placed. Awaiting card payment.'}
         </h1>
         <p className="lede" style={{ marginTop: 12 }}>
           {isPaid
             ? 'Your cars are reserved for you. Bring your driving licence and this order number to the pick-up.'
             : 'Your order number and price snapshots are saved below. Orders are marked Paid only after verified Stripe confirmation.'}
         </p>
+
+        {!isPaid && paymentQuery === 'success' && (
+          <div style={{ marginTop: 18 }}>
+            <Alert tone="info">
+              Returned from Stripe — waiting for verified server-side webhook confirmation before marking this order Paid.
+            </Alert>
+          </div>
+        )}
+
+        {!isPaid && paymentQuery === 'cancelled' && (
+          <div style={{ marginTop: 18 }}>
+            <Alert tone="warn">
+              Payment was cancelled in Stripe. Your order remains unpaid and no card was charged — you can retry payment below.
+            </Alert>
+          </div>
+        )}
+
+        {paymentError && (
+          <div style={{ marginTop: 18 }}>
+            <Alert tone="error">{paymentError}</Alert>
+          </div>
+        )}
 
         <div className="slip" style={{ marginTop: 24 }}>
           <div className="perf" aria-hidden="true" />
@@ -154,12 +271,31 @@ export function OrderPlacedPage() {
                 <dd>{formatLei(order.totalAmount)}</dd>
               </div>
             </dl>
-            {!isPaid && (
-              <p style={{ margin: '18px 0 0' }}>
-                <button className="btn btn--primary btn--block" type="button" disabled>
-                  Pay {formatLei(order.totalAmount)} with Stripe (coming in payment phase)
+            {canPay && (
+              <div style={{ marginTop: 18 }} className="stack">
+                <button
+                  className="btn btn--primary btn--block"
+                  type="button"
+                  disabled={startingPayment}
+                  onClick={() => void handleStartPayment()}
+                >
+                  {startingPayment
+                    ? 'Redirecting to Stripe…'
+                    : paymentQuery === 'cancelled'
+                      ? `Retry payment (${formatLei(order.totalAmount)}) with Stripe`
+                      : `Pay ${formatLei(order.totalAmount)} with Stripe`}
                 </button>
-              </p>
+                {paymentQuery === 'success' && (
+                  <button
+                    className="btn btn--quiet btn--block"
+                    type="button"
+                    disabled={refreshing}
+                    onClick={() => void handleRefreshStatus()}
+                  >
+                    {refreshing ? 'Checking payment status…' : 'Refresh payment status'}
+                  </button>
+                )}
+              </div>
             )}
             <p className="fine">
               Payment is handled server-side through Stripe Test Mode webhooks. Card details never reach AutoRent.
