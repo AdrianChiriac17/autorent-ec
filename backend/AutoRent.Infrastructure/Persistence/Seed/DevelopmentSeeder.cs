@@ -164,7 +164,7 @@ internal static class DevelopmentSeeder
 
             // Use Supabase Storage HD photos when configured; deterministic local SVG/PNG fallback offline & in CI/tests.
             IReadOnlyList<string> imageUrls = cdnBase is not null
-                ? [$"{cdnBase}/{spec.Slug}-1.jpg", $"{cdnBase}/{spec.Slug}-2.jpg"]
+                ? [$"{cdnBase}/{spec.Slug}-1.jpg?v=2", $"{cdnBase}/{spec.Slug}-2.jpg?v=2"]
                 : spec.LocalImages;
 
             db.Set<CarModelImage>().AddRange(imageUrls.Select((url, idx) => new CarModelImage

@@ -1,8 +1,8 @@
 namespace AutoRent.Infrastructure.Persistence.Seed;
 
 /// <summary>
-/// Realistic Craiova rental catalog: 6 brands, 32 models (A1 compliant), 48 physical cars
-/// (3 distinct trims on each of the 8 flagship models + 1 unit on the remaining 24 models),
+/// Realistic Craiova rental catalog: 6 brands, 31 models (A1 compliant), 47 physical cars
+/// (3 distinct trims on each of the 8 flagship models + 1 unit on the remaining 23 models),
 /// 100% brand-accurate engine lineups, and Supabase Storage CDN slugs with local fallbacks.
 /// Prices are RON per day.
 /// </summary>
@@ -122,7 +122,7 @@ internal static class CatalogSeedData
                 ["1.6 E-Tech Hybrid 145 HP", "Automatic", "Heated seats", "Navigation", "Panoramic roof", "Rear camera", "Adaptive cruise control"],
             ]),
 
-        // --- Renault (6 models · 8 physical cars) ---
+        // --- Renault (5 models · 7 physical cars) ---
         // Hero model #3: 3 units (Renault Clio V)
         new("renault-clio", "Renault", "Clio", 2024, 5, 180m,
             "Nimble fifth-generation hatchback with refined cabin materials, easy to park and economical in town.",
@@ -200,20 +200,6 @@ internal static class CatalogSeedData
             Cars:
             [
                 ["1.6 E-Tech Hybrid 145 HP", "Automatic", "Heated seats", "Navigation", "Panoramic roof", "Rear camera", "Adaptive cruise control"],
-            ]),
-        new("renault-taliant", "Renault", "Taliant", 2024, 5, 155m,
-            "Straightforward four-door saloon ideal for Craiova airport transfers and daily business errands.",
-            Wmi: "VF1", VinCode: "TALNT024",
-            LocalImages: ["/images/cars/sedan-silver-front.svg", "/images/cars/sedan-silver-side.svg"],
-            FeaturePrices: new Dictionary<string, decimal>
-            {
-                ["1.0 TCe 90 HP"] = 0m,
-                ["Manual"] = 0m, ["Automatic"] = 22m,
-                ["Navigation"] = 10m, ["Parking sensors"] = 6m, ["Rear camera"] = 8m,
-            },
-            Cars:
-            [
-                ["1.0 TCe 90 HP", "Automatic", "Navigation", "Parking sensors", "Rear camera"],
             ]),
 
         // --- Volkswagen (6 models · 8 physical cars — 100% VAG TSI/TDI engines!) ---
