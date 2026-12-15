@@ -1,5 +1,6 @@
 using AutoRent.Application.Abstractions;
 using AutoRent.Infrastructure.Authentication;
+using AutoRent.Infrastructure.Payments;
 using AutoRent.Infrastructure.Persistence;
 using AutoRent.Infrastructure.Persistence.Seed;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,10 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+
+        var stripeOptions = StripeOptions.FromConfiguration(configuration);
+        services.AddSingleton(stripeOptions);
+        services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
