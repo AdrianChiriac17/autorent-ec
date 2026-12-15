@@ -968,6 +968,17 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .lines dd.lines__wrap {
+    white-space: normal;
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  .lines div:has(.lines__wrap) dt {
+    flex-shrink: 0;
+  }
+
   .lines .total {
     margin-top: 8px;
     padding-top: 10px;

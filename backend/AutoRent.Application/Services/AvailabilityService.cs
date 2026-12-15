@@ -204,9 +204,25 @@ public sealed class AvailabilityService(IAutoRentDbContextProvider dbProvider, T
                 }
             }
 
+            var orderItemIds = requests.Select(r => r.OrderItemId).Distinct().ToList();
+            var existingByOrderItem = await db.Reservations
+                .Where(r => orderItemIds.Contains(r.OrderItemId))
+                .ToDictionaryAsync(r => r.OrderItemId, innerCt);
+
+            foreach (var existing in existingByOrderItem.Values)
+            {
+                if (existing.Status is ReservationStatus.Confirmed or ReservationStatus.Active or ReservationStatus.Completed)
+                {
+                    throw AppException.Conflict(
+                        "availability.already_confirmed",
+                        "This order already has a confirmed reservation.");
+                }
+            }
+
             var candidateReservations = await db.Reservations.AsNoTracking()
                 .Where(r =>
                     carIds.Contains(r.CarId) &&
+                    !orderItemIds.Contains(r.OrderItemId) &&
                     BlockingStatuses.Contains(r.Status) &&
                     r.StartDate < maxEnd &&
                     r.EndDate > minStart)
@@ -226,19 +242,37 @@ public sealed class AvailabilityService(IAutoRentDbContextProvider dbProvider, T
                 }
             }
 
-            var reservations = requests.Select(req => new Reservation
+            var reservations = new List<Reservation>(requests.Count);
+            foreach (var req in requests)
             {
-                OrderItemId = req.OrderItemId,
-                CarId = req.CarId,
-                BookingReference = GenerateBookingReference(),
-                CreatedAt = now,
-                ExpiresAt = expiresAt,
-                StartDate = req.StartDate,
-                EndDate = req.EndDate,
-                Status = ReservationStatus.PendingPayment,
-            }).ToList();
-
-            db.Reservations.AddRange(reservations);
+                if (existingByOrderItem.TryGetValue(req.OrderItemId, out var existing))
+                {
+                    // Retry-safe: re-activate a previously cancelled/expired hold (or extend an active pending hold)
+                    // without colliding with the unique index on Reservations.OrderItemId.
+                    existing.CarId = req.CarId;
+                    existing.StartDate = req.StartDate;
+                    existing.EndDate = req.EndDate;
+                    existing.ExpiresAt = expiresAt;
+                    existing.Status = ReservationStatus.PendingPayment;
+                    reservations.Add(existing);
+                }
+                else
+                {
+                    var created = new Reservation
+                    {
+                        OrderItemId = req.OrderItemId,
+                        CarId = req.CarId,
+                        BookingReference = GenerateBookingReference(),
+                        CreatedAt = now,
+                        ExpiresAt = expiresAt,
+                        StartDate = req.StartDate,
+                        EndDate = req.EndDate,
+                        Status = ReservationStatus.PendingPayment,
+                    };
+                    db.Reservations.Add(created);
+                    reservations.Add(created);
+                }
+            }
 
             try
             {

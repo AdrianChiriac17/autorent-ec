@@ -2,7 +2,7 @@
 
 Online car rental store for Craiova, built for the E-Commerce course (2026–2027). A customer browses car models, picks a specific car for a date interval, adds optional extras and checks out. Payments run through Stripe Test Mode.
 
-> **Status:** early build. The full database schema (ERD v3), registration/login and an admin users page are implemented. The catalog, cart and checkout come next.
+> **Status:** core customer flow implemented — full ERD v3 schema, auth/account, live 32-model catalog & car configuration filters, persistent cart, checkout & immutable order snapshots, PostgreSQL overlap protection (`EX_Reservations_NoOverlap`), and Stripe Test Mode Checkout + verified idempotent webhooks. Admin fleet/orders management comes next.
 
 ## Stack
 
@@ -12,7 +12,7 @@ Online car rental store for Craiova, built for the E-Commerce course (2026–202
 | Database | PostgreSQL 17 (Docker Compose for local development) |
 | Auth | Custom users, BCrypt password hashing, JWT Bearer |
 | Frontend | React 19 + TypeScript + Vite + Tailwind CSS, React Router |
-| Payments | Stripe Test Mode (planned) |
+| Payments | Stripe Test Mode (Checkout Sessions + signed webhooks) |
 | Tests | xUnit + Testcontainers (backend), Vitest + Testing Library (frontend) |
 
 ## Run it locally
@@ -27,7 +27,7 @@ npm --prefix frontend install
 npm --prefix frontend run dev              # web app on http://localhost:5173
 ```
 
-Open http://localhost:5173. In Development the API applies pending migrations and the seed on startup. Neither step deletes any data.
+Open http://localhost:5173 (and http://localhost:5000/scalar/v1 for the interactive API docs in Development). In Development the API applies pending migrations and the seed on startup. Neither step deletes any data.
 
 To apply migrations without starting the API:
 
@@ -48,7 +48,25 @@ The seed creates three accounts. Their passwords are **not in the repository**: 
 
 Set both values in `.env` before the first start. The accounts are created only when the `Users` table is empty, so changing `.env` later does not change existing passwords.
 
-The seed also adds 4 brands, 5 car models, 10 cars with their installed features, 4 rental extras and 3 pickup locations.
+The seed also adds 10 brands, 32 car models with galleries, concrete cars with their installed features, rental extras and 3 pickup locations.
+
+### Stripe Test Mode (local payments)
+
+Orders become `Paid` **only** through a verified `Stripe-Signature` webhook — never from a browser redirect. Only Test Mode keys (`sk_test_*`) are accepted.
+
+1. In the [Stripe Dashboard](https://dashboard.stripe.com) (Sandbox / Test Mode), copy your secret key (`sk_test_...`) into `.env` as `STRIPE_SECRET_KEY`.
+2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli) (e.g. `winget install Stripe.StripeCLI`), sign in once (`stripe login`), and forward the payment events to the local API:
+
+```bash
+stripe listen \
+  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,payment_intent.payment_failed \
+  --forward-to http://localhost:5000/api/v1/payments/webhook
+```
+
+3. Copy the printed `whsec_...` signing secret into `.env` as `STRIPE_WEBHOOK_SECRET` and restart the API.
+4. Test in Stripe Checkout with Stripe's official test cards:
+   - **Success:** `4242 4242 4242 4242` (any future expiry + 3-digit CVC) → webhook marks the order `Paid` and confirms the reservation.
+   - **Declined:** `4000 0000 0000 0002` → order stays `Unpaid` and the car hold is released.
 
 ## Tests
 

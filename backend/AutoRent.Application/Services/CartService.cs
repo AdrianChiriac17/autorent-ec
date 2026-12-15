@@ -39,53 +39,56 @@ public sealed class CartService(IAutoRentDbContextProvider dbProvider)
 
         var extras = await LoadAndValidateExtrasAsync(db, request.ExtraOptionIds, ct);
 
-        var cart = await db.Carts
-            .Include(c => c.Items)
-            .SingleOrDefaultAsync(c => c.UserId == userId, ct);
+        return await db.ExecuteInTransactionAsync(async innerCt =>
+        {
+            var cart = await db.Carts
+                .Include(c => c.Items)
+                .SingleOrDefaultAsync(c => c.UserId == userId, innerCt);
 
-        if (cart is null)
-        {
-            cart = new Cart { UserId = userId, UpdatedAt = nowUtc };
-            db.Carts.Add(cart);
-        }
-
-        if (cart.Items.Count >= MaxCartItems)
-        {
-            throw AppException.Conflict(
-                "cart.max_items_reached",
-                $"Your cart can hold at most {MaxCartItems} cars at a time.");
-        }
-
-        var hasOverlapInCart = cart.Items.Any(i =>
-            i.CarId == request.CarId && i.StartDate < endUtc && i.EndDate > startUtc);
-        if (hasOverlapInCart)
-        {
-            throw AppException.Conflict(
-                "cart.duplicate_car_interval",
-                "This car is already in your cart for overlapping dates.");
-        }
-
-        var item = new CartItem
-        {
-            CarId = request.CarId,
-            StartDate = startUtc,
-            EndDate = endUtc,
-        };
-        foreach (var extra in extras)
-        {
-            item.ExtraOptions.Add(new CartItemExtraOption
+            if (cart is null)
             {
-                ExtraOptionId = extra.Id,
-                PriceSnapshot = extra.Price,
-                PricingTypeSnapshot = extra.PricingType,
-            });
-        }
+                cart = new Cart { UserId = userId, UpdatedAt = nowUtc };
+                db.Carts.Add(cart);
+            }
 
-        cart.Items.Add(item);
-        cart.UpdatedAt = nowUtc;
+            if (cart.Items.Count >= MaxCartItems)
+            {
+                throw AppException.Conflict(
+                    "cart.max_items_reached",
+                    $"Your cart can hold at most {MaxCartItems} cars at a time.");
+            }
 
-        await db.SaveChangesAsync(ct);
-        return await BuildCartDtoAsync(db, userId, nowUtc, ct);
+            var hasOverlapInCart = cart.Items.Any(i =>
+                i.CarId == request.CarId && i.StartDate < endUtc && i.EndDate > startUtc);
+            if (hasOverlapInCart)
+            {
+                throw AppException.Conflict(
+                    "cart.duplicate_car_interval",
+                    "This car is already in your cart for overlapping dates.");
+            }
+
+            var item = new CartItem
+            {
+                CarId = request.CarId,
+                StartDate = startUtc,
+                EndDate = endUtc,
+            };
+            foreach (var extra in extras)
+            {
+                item.ExtraOptions.Add(new CartItemExtraOption
+                {
+                    ExtraOptionId = extra.Id,
+                    PriceSnapshot = extra.Price,
+                    PricingTypeSnapshot = extra.PricingType,
+                });
+            }
+
+            cart.Items.Add(item);
+            cart.UpdatedAt = nowUtc;
+
+            await db.SaveChangesAsync(innerCt);
+            return await BuildCartDtoAsync(db, userId, nowUtc, innerCt);
+        }, ct);
     }
 
     public async Task<CartDto> UpdateItemAsync(
