@@ -8,14 +8,12 @@ import { ModelCard } from '../features/catalog/components/ModelCard'
 import type { CarBrand, CarModelSummary } from '../features/catalog/types'
 import { calculateRentalDays, carryDateQuery, defaultRentalWindow } from '../features/catalog/utils/dates'
 import { ApiError } from '../lib/http'
-import { useMockStore } from '../lib/useMockStore'
 
 export function HomePage() {
-  const { dates, setDates } = useMockStore()
   const navigate = useNavigate()
-  const fallback = useState(defaultRentalWindow)[0]
-  const [from, setFrom] = useState(dates.from || fallback.startLocal)
-  const [to, setTo] = useState(dates.to || fallback.endLocal)
+  const [initialWindow] = useState(defaultRentalWindow)
+  const [from, setFrom] = useState(initialWindow.startLocal)
+  const [to, setTo] = useState(initialWindow.endLocal)
 
   const [brands, setBrands] = useState<CarBrand[]>([])
   const [featured, setFeatured] = useState<CarModelSummary[]>([])
@@ -50,7 +48,6 @@ export function HomePage() {
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!isValid) return
-    setDates({ from, to })
     navigate(`/catalog${carryDateQuery(from, to)}`)
   }
 

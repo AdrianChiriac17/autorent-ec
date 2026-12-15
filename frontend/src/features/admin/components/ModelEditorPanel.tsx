@@ -222,6 +222,7 @@ export function ModelEditorPanel({
               <input
                 id="new-brand-name"
                 className="input"
+                style={{ flex: '1 1 160px', minWidth: 0 }}
                 type="text"
                 placeholder="e.g. Hyundai"
                 value={newBrandName}
@@ -253,8 +254,8 @@ export function ModelEditorPanel({
               onChange={(e) => setName(e.target.value)}
             />
           </div>
-          <div className="row">
-            <div style={{ flex: 1 }}>
+          <div className="cols3">
+            <div className="field" style={{ marginBottom: 0 }}>
               <label className="label" htmlFor="model-year">
                 Year
               </label>
@@ -269,7 +270,7 @@ export function ModelEditorPanel({
                 onChange={(e) => setModelYear(e.target.value)}
               />
             </div>
-            <div style={{ flex: 1 }}>
+            <div className="field" style={{ marginBottom: 0 }}>
               <label className="label" htmlFor="model-seats">
                 Seats
               </label>
@@ -284,7 +285,7 @@ export function ModelEditorPanel({
                 onChange={(e) => setSeats(e.target.value)}
               />
             </div>
-            <div style={{ flex: 1 }}>
+            <div className="field" style={{ marginBottom: 0 }}>
               <label className="label" htmlFor="model-price">
                 Base lei / day
               </label>
@@ -389,7 +390,8 @@ export function ModelEditorPanel({
                 style={{
                   border: img.isPrimary ? '2px solid var(--ink)' : '1px solid var(--rule-soft)',
                   padding: 8,
-                  width: 180,
+                  width: '100%',
+                  maxWidth: 180,
                 }}
               >
                 <img
@@ -431,6 +433,7 @@ export function ModelEditorPanel({
               type="file"
               accept="image/jpeg,image/png,image/webp"
               aria-label="Choose model image"
+              style={{ maxWidth: '100%' }}
               onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
             />
             <label className="row" style={{ cursor: 'pointer' }}>
