@@ -66,6 +66,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors(ApiServiceExtensions.FrontendCorsPolicy);
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

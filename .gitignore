@@ -72,6 +72,7 @@ blob-report/
 *.dump
 *.bak
 OLD/AutoRentCraiova/wwwroot/imagini/documente/
+backend/AutoRent.Api/wwwroot/uploads/
 
 # --- IDE / OS ---
 .idea/
