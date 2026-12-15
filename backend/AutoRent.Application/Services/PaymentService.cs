@@ -4,6 +4,7 @@ using AutoRent.Application.DTOs.Payments;
 using AutoRent.Domain.Entities;
 using AutoRent.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AutoRent.Application.Services;
 
@@ -16,6 +17,8 @@ public sealed class PaymentService(
     IAutoRentDbContextProvider dbProvider,
     AvailabilityService availabilityService,
     IPaymentGateway paymentGateway,
+    IEmailSender emailSender,
+    ILogger<PaymentService> logger,
     TimeProvider timeProvider)
 {
     public async Task<StartPaymentCheckoutResponse> StartCheckoutAsync(
@@ -147,30 +150,32 @@ public sealed class PaymentService(
         var nowUtc = timeProvider.GetUtcNow();
         await using var db = await dbProvider.CreateDbContextAsync(ct);
 
-        await db.ExecuteInTransactionAsync(async innerCt =>
+        var notification = await db.ExecuteInTransactionAsync<EmailMessage?>(async innerCt =>
         {
             // Strict idempotency: ignore already-processed Stripe events.
             var alreadyProcessed = await db.PaymentWebhookEvents.AsNoTracking()
                 .AnyAsync(e => e.StripeEventId == webhook.EventId, innerCt);
             if (alreadyProcessed)
             {
-                return;
+                return null;
             }
 
             var payment = await FindMatchingPaymentAsync(db, webhook, innerCt);
             if (payment is null)
             {
-                return;
+                return null;
             }
 
             var order = await db.Orders
+                .Include(o => o.User)
+                .Include(o => o.PickupLocation)
                 .Include(o => o.Items)
                     .ThenInclude(i => i.Reservation)
                 .SingleOrDefaultAsync(o => o.Id == payment.OrderId, innerCt);
 
             if (order is null)
             {
-                return;
+                return null;
             }
 
             db.PaymentWebhookEvents.Add(new PaymentWebhookEvent
@@ -186,6 +191,8 @@ public sealed class PaymentService(
                 payment.StripePaymentIntentId = webhook.StripePaymentIntentId;
             }
 
+            var wasPaid = order.PaymentStatus == PaymentStatus.Paid;
+
             switch (webhook.Outcome)
             {
                 case PaymentWebhookOutcome.Succeeded:
@@ -199,7 +206,26 @@ public sealed class PaymentService(
             }
 
             await db.SaveChangesAsync(innerCt);
+
+            if (!wasPaid && order.PaymentStatus == PaymentStatus.Paid)
+            {
+                return OrderEmailComposer.PaymentConfirmed(order.User.Email, order.User.FullName, order);
+            }
+
+            return null;
         }, ct);
+
+        if (notification is not null)
+        {
+            try
+            {
+                await emailSender.SendAsync(notification, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to send payment confirmation email '{Subject}'.", notification.Subject);
+            }
+        }
     }
 
     private static async Task<Payment?> FindMatchingPaymentAsync(

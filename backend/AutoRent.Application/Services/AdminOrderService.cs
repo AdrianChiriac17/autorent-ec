@@ -4,10 +4,14 @@ using AutoRent.Application.DTOs.Admin;
 using AutoRent.Domain.Entities;
 using AutoRent.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AutoRent.Application.Services;
 
-public sealed class AdminOrderService(IAutoRentDbContextProvider dbProvider)
+public sealed class AdminOrderService(
+    IAutoRentDbContextProvider dbProvider,
+    IEmailSender emailSender,
+    ILogger<AdminOrderService> logger)
 {
     public const int MaxPageSize = 50;
 
@@ -82,7 +86,7 @@ public sealed class AdminOrderService(IAutoRentDbContextProvider dbProvider)
 
         await using var db = await dbProvider.CreateDbContextAsync(ct);
 
-        return await db.ExecuteInTransactionAsync(async innerCt =>
+        var (summary, notification) = await db.ExecuteInTransactionAsync<(AdminOrderSummaryDto Summary, EmailMessage? Email)>(async innerCt =>
         {
             var order = await IncludeAdminOrderGraph(db.Orders)
                 .SingleOrDefaultAsync(o => o.Id == orderId, innerCt)
@@ -90,7 +94,7 @@ public sealed class AdminOrderService(IAutoRentDbContextProvider dbProvider)
 
             if (order.Status == targetStatus)
             {
-                return MapToSummary(order);
+                return (MapToSummary(order), null);
             }
 
             if (targetStatus == OrderStatus.Paid)
@@ -108,6 +112,7 @@ public sealed class AdminOrderService(IAutoRentDbContextProvider dbProvider)
                     $"Cannot transition order from '{order.Status}' to '{targetStatus}'.");
             }
 
+            EmailMessage? email = null;
             switch (targetStatus)
             {
                 case OrderStatus.Shipped:
@@ -126,6 +131,8 @@ public sealed class AdminOrderService(IAutoRentDbContextProvider dbProvider)
                             reservation.Status = ReservationStatus.Active;
                         }
                     }
+
+                    email = OrderEmailComposer.OrderHandedOver(order.User.Email, order.User.FullName, order);
                     break;
 
                 case OrderStatus.Delivered:
@@ -148,12 +155,28 @@ public sealed class AdminOrderService(IAutoRentDbContextProvider dbProvider)
                             reservation.Status = ReservationStatus.Cancelled;
                         }
                     }
+
+                    email = OrderEmailComposer.OrderCancelled(order.User.Email, order.User.FullName, order);
                     break;
             }
 
             await db.SaveChangesAsync(innerCt);
-            return MapToSummary(order);
+            return (MapToSummary(order), email);
         }, ct);
+
+        if (notification is not null)
+        {
+            try
+            {
+                await emailSender.SendAsync(notification, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to send order status email '{Subject}'.", notification.Subject);
+            }
+        }
+
+        return summary;
     }
 
     internal static IReadOnlyList<OrderStatus> GetAllowedNextStatuses(OrderStatus current) =>

@@ -2,6 +2,7 @@ import { Link, Route, Routes } from 'react-router'
 import { AdminDashboardPage } from '../features/admin/pages/AdminDashboardPage'
 import { AdminFleetPage } from '../features/admin/pages/AdminFleetPage'
 import { AdminOrdersPage } from '../features/admin/pages/AdminOrdersPage'
+import { AdminReviewsPage } from '../features/admin/pages/AdminReviewsPage'
 import { AdminUsersPage } from '../features/admin/pages/AdminUsersPage'
 import { RequireAuth } from '../features/auth/components/RequireAuth'
 import { AccountPage } from '../features/auth/pages/AccountPage'
@@ -59,6 +60,7 @@ export function App() {
         <Route index element={<AdminDashboardPage />} />
         <Route path="orders" element={<AdminOrdersPage />} />
         <Route path="fleet" element={<AdminFleetPage />} />
+        <Route path="reviews" element={<AdminReviewsPage />} />
         <Route path="users" element={<AdminUsersPage />} />
       </Route>
     </Routes>

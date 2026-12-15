@@ -8,10 +8,14 @@ using AutoRent.Application.DTOs.Orders;
 using AutoRent.Domain.Entities;
 using AutoRent.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AutoRent.Application.Services;
 
-public sealed class CheckoutService(IAutoRentDbContextProvider dbProvider)
+public sealed class CheckoutService(
+    IAutoRentDbContextProvider dbProvider,
+    IEmailSender emailSender,
+    ILogger<CheckoutService> logger)
 {
     public async Task<IReadOnlyList<PickupLocationDto>> ListPickupLocationsAsync(CancellationToken ct)
     {
@@ -243,7 +247,28 @@ public sealed class CheckoutService(IAutoRentDbContextProvider dbProvider)
         await db.SaveChangesAsync(ct);
 
         order.PickupLocation = pickup;
-        return OrderService.MapToDetail(order);
+        var detail = OrderService.MapToDetail(order);
+
+        var recipient = await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Email, u.FullName })
+            .SingleOrDefaultAsync(ct);
+
+        if (recipient is not null)
+        {
+            try
+            {
+                await emailSender.SendAsync(
+                    OrderEmailComposer.OrderPlaced(recipient.Email, recipient.FullName, detail),
+                    ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to send order placed email for {OrderNumber}.", detail.OrderNumber);
+            }
+        }
+
+        return detail;
     }
 
     private static async Task<string> GenerateUniqueOrderNumberAsync(

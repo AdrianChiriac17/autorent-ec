@@ -15,6 +15,7 @@ export function AdminLayout() {
             </NavLink>
             <NavLink to="/admin/orders">Orders</NavLink>
             <NavLink to="/admin/fleet">Fleet</NavLink>
+            <NavLink to="/admin/reviews">Reviews</NavLink>
             <NavLink to="/admin/users">Users</NavLink>
           </nav>
           <div className="top__user">
